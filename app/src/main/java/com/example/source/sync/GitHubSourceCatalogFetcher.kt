@@ -66,19 +66,23 @@ class GitHubSourceCatalogFetcher internal constructor(
 
     companion object {
         internal const val RUNTIME_CATALOG_URL =
-            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/main/runtime-v5/catalog.json"
+            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json"
+        // 官方源目录：优先用户镜像仓库，未同步成功/被限流时回退到 jsDelivr 上的上游目录，保证"官方源"始终可连接。
         internal val RUNTIME_CATALOG_MIRROR_URLS = listOf(
-            RUNTIME_CATALOG_URL,
-            "https://ZERO-Kimblin.github.io/Saki-Reader-Sources/runtime-v5/catalog.json",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/runtime-v5/catalog.json",
-            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/runtime-v5/catalog.json",
-            "https://jsd.onmicrosoft.cn/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://testingcf.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
             "https://fastly.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
             "https://gcore.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://testingcf.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://jsd.onmicrosoft.cn/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/runtime-v5/catalog.json",
+            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/main/runtime-v5/catalog.json",
+            // 上游公开目录兜底（jsDelivr 国内可达）
+            "https://cdn.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://fastly.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://gcore.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://testingcf.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
         )
         const val CATALOG_URL =
-            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/channel/public/catalog.json"
-    }
+            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/channel/public/catalog.json"
+}
 }

@@ -28,7 +28,8 @@ import java.net.URL
 enum class MascotImageSource(val id: String, val title: String, val subtitle: String) {
     DEFAULT("default", "紫发魔女（本地默认）", "图 2 同款紫色看板娘 · 离线可用"),
     WAIFU_PICS("waifu", "waifu.pics（开源）", "随机二次元插画 · SFW"),
-    NEKOS_BEST("nekos", "nekos.best（开源）", "随机二次元插画 · SFW");
+    NEKOS_BEST("nekos", "nekos.best（开源）", "随机二次元插画 · SFW"),
+    CUSTOM("custom", "自选看板娘", "从开源图库中挑选的看板娘");
 
     companion object {
         fun of(id: String?): MascotImageSource = entries.firstOrNull { it.id == id } ?: DEFAULT
@@ -38,16 +39,24 @@ enum class MascotImageSource(val id: String, val title: String, val subtitle: St
 object MascotSourceStore {
     private const val PREFS = "saki_mascot_source"
     private const val KEY = "source"
+    private const val KEY_CUSTOM_URL = "custom_url"
+    private const val KEY_CUSTOM_NAME = "custom_name"
     private var loaded = false
     private val _source = mutableStateOf("default")
+    private val _customUrl = mutableStateOf("")
+    private val _customName = mutableStateOf("")
     val source: State<String> get() = _source
+    /** 自选看板娘的图片地址（MascotImageSource.CUSTOM 时使用）。 */
+    val customUrl: State<String> get() = _customUrl
+    val customName: State<String> get() = _customName
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
         loaded = true
-        _source.value = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, "default") ?: "default"
+        val sp = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        _source.value = sp.getString(KEY, "default") ?: "default"
+        _customUrl.value = sp.getString(KEY_CUSTOM_URL, "") ?: ""
+        _customName.value = sp.getString(KEY_CUSTOM_NAME, "") ?: ""
     }
 
     fun set(context: Context, id: String) {
@@ -55,6 +64,20 @@ object MascotSourceStore {
         _source.value = id
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY, id).apply()
+    }
+
+    /** 选中一张自选看板娘并立即启用。 */
+    fun setCustom(context: Context, url: String, name: String = "") {
+        ensureLoaded(context)
+        _source.value = MascotImageSource.CUSTOM.id
+        _customUrl.value = url
+        _customName.value = name
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY, MascotImageSource.CUSTOM.id)
+            .putString(KEY_CUSTOM_URL, url)
+            .putString(KEY_CUSTOM_NAME, name)
+            .apply()
     }
 }
 
@@ -101,8 +124,31 @@ internal fun MascotImage(
     MascotSourceStore.ensureLoaded(context)
     val sourceId by MascotSourceStore.source
     val source = MascotImageSource.of(sourceId)
+    val customUrl by MascotSourceStore.customUrl
 
     if (source == MascotImageSource.DEFAULT) {
+        Image(
+            painter = painterResource(mascotResId),
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
+        return
+    }
+    if (source == MascotImageSource.CUSTOM) {
+        val url = customUrl
+        if (!url.isNullOrBlank()) {
+            var failed by remember(url) { mutableStateOf(false) }
+            if (!failed) {
+                AsyncImage(
+                    model = url,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    modifier = modifier,
+                    onError = { failed = true },
+                )
+                return
+            }
+        }
         Image(
             painter = painterResource(mascotResId),
             contentDescription = contentDescription,

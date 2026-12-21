@@ -325,6 +325,8 @@ class LibraryViewModel private constructor(
                 // 爱丽丝书屋（alicesw）：多线路自动切换，同样始终注册
                 sourceManager.registerSource(com.example.source.impl.AliceSwSource(application))
                 sourceManager.registerSource(com.example.source.impl.CopyMangaNovelSource(application))
+                // Saki Reader：轻书架（lightnovel.love）在线阅读源（账号登录 + SignalR 接口）
+                sourceManager.registerSource(com.example.source.impl.LightNovelShelfSource(application))
 
                 // 一次性清理上一版内置的社区漫画源（comic_* 自定义书源）
                 if (prefs.hasImportedCommunityComics) {

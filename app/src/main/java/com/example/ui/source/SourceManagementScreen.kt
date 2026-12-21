@@ -319,6 +319,12 @@ fun SourceManagementScreen(
     val comicImport by viewModel.comicImport.collectAsStateWithLifecycle()
     val ordering by viewModel.ordering.collectAsStateWithLifecycle()
     var showSourceOrder by rememberSaveable { mutableStateOf(false) }
+    // Saki Reader：书源测速 / 按测速排序 / Breeze 源仓库二级页
+    val speedResults by viewModel.speedResults.collectAsStateWithLifecycle()
+    val speedTesting by viewModel.speedTesting.collectAsStateWithLifecycle()
+    val speedProgress by viewModel.speedProgress.collectAsStateWithLifecycle()
+    var sortBySpeed by rememberSaveable { mutableStateOf(false) }
+    var showBreezeRepo by rememberSaveable { mutableStateOf(false) }
 
     var showPasteDialog by remember { mutableStateOf(false) }
     var showNetworkDialog by remember { mutableStateOf(false) }
@@ -385,19 +391,44 @@ fun SourceManagementScreen(
 
     // 按类型分组：小说 / 漫画 / 自定义。空组不出现，避免无意义的空玻璃卡。
     // 标题即卡头文案（分组摘要「已启用 X / Y」已并入卡头徽标，页面上不再有裸文字行）。
-    val groups: List<SourceGroup> = remember(builtinSources, customSources) {
+    val groups: List<SourceGroup> = remember(builtinSources, customSources, speedResults, sortBySpeed) {
+        fun ordered(list: List<BookSource>): List<BookSource> {
+            if (!sortBySpeed) return list
+            return list.sortedWith(
+                compareBy<BookSource> { src ->
+                    val sp = speedResults[src.id]
+                    when { sp == null -> 2; sp.latencyMs != null -> 0; else -> 1 }
+                }.thenBy { speedResults[it.id]?.latencyMs ?: Long.MAX_VALUE }
+                    .thenBy { it.name }
+            )
+        }
         buildList {
-            val novels = builtinSources.filter { it.isNovelSource }
-            val comics = builtinSources.filter { it.isComicSource }
-            val others = builtinSources.filter { !it.isNovelSource && !it.isComicSource }
+            val novels = ordered(builtinSources.filter { it.isNovelSource })
+            val comics = ordered(builtinSources.filter { it.isComicSource })
+            val others = ordered(builtinSources.filter { !it.isNovelSource && !it.isComicSource })
             if (novels.isNotEmpty()) add(SourceGroup(com.example.i18n.tr("小说"), SourceGroupKind.NOVEL, novels))
             if (comics.isNotEmpty()) add(SourceGroup(com.example.i18n.tr("漫画"), SourceGroupKind.COMIC, comics))
             if (others.isNotEmpty()) add(SourceGroup(com.example.i18n.tr("其他"), SourceGroupKind.OTHER, others))
             val customComics = customSources.filter { it.isComicSource }
             val customNovels = customSources.filterNot { it.isComicSource }
-            if (customComics.isNotEmpty()) add(SourceGroup(tr("自定义漫画源"), SourceGroupKind.CUSTOM, customComics))
-            if (customNovels.isNotEmpty()) add(SourceGroup(tr("自定义小说源"), SourceGroupKind.CUSTOM, customNovels))
+            if (customComics.isNotEmpty()) add(SourceGroup(tr("自定义漫画源"), SourceGroupKind.CUSTOM, ordered(customComics)))
+            if (customNovels.isNotEmpty()) add(SourceGroup(tr("自定义小说源"), SourceGroupKind.CUSTOM, ordered(customNovels)))
         }
+    }
+
+    // Breeze 源仓库二级页面
+    if (showBreezeRepo) {
+        BreezeSourceRepoScreen(
+            sources = allSources,
+            enabledStates = enabledStates,
+            speedResults = speedResults,
+            onBack = { showBreezeRepo = false },
+            onToggleEnable = { source, enabled ->
+                if (enabled) viewModel.enableSource(source.id) else viewModel.disableSource(source.id)
+            },
+            onOpenLogin = { source -> loginSource = source; showBreezeRepo = false },
+        )
+        return
     }
 
     // 折叠 / 「展开其余」状态：以组标题为 key，旋转屏幕后保留
@@ -490,12 +521,8 @@ fun SourceManagementScreen(
                     item(key = "quick_tiles", span = StaggeredGridItemSpan.FullLine) {
                         SourceQuickTilesRow(
                             modifier = Modifier.wenkuPagePart(1),
-                            hasZLibrary = zlibSource != null,
-                            loggedIn = loggedIn,
-                            onLoginClick = {
-                                loginMessage = ""
-                                showLoginDialog = true
-                            },
+                            breezeCount = allSources.count { it.id in BREEZE_SOURCE_IDS },
+                            onOpenBreezeRepo = { showBreezeRepo = true },
                             onRefreshVenera = { viewModel.refreshJsSources() },
                     refreshPhase = viewModel.refresh.collectAsStateWithLifecycle().value,
                             onOpenDebugLog = {
@@ -513,6 +540,18 @@ fun SourceManagementScreen(
                         item(key = "development_whole_source_preview", span = StaggeredGridItemSpan.FullLine) {
                             DevelopmentWholeSourcePreviewSection()
                         }
+                    }
+
+                    item(key = "speed_test_card", span = StaggeredGridItemSpan.FullLine) {
+                        SourceSpeedTestCard(
+                            testing = speedTesting,
+                            progress = speedProgress,
+                            doneCount = speedResults.size,
+                            sortBySpeed = sortBySpeed,
+                            onTestAll = { viewModel.testAllSourceSpeeds() },
+                            onToggleSort = { sortBySpeed = !sortBySpeed },
+                            modifier = Modifier.wenkuPagePart(2),
+                        )
                     }
 
                     item(key = "source_order", span = StaggeredGridItemSpan.FullLine) {
@@ -551,6 +590,8 @@ fun SourceManagementScreen(
                                 activeSourceId = activeSource?.id,
                                 enabledStates = enabledStates,
                                 pausedOfficialSources = pausedOfficialSources,
+                                speedResults = speedResults,
+                                speedTesting = speedTesting,
                                 onToggleEnable = { source, enabled ->
                                     if (enabled) viewModel.enableSource(source.id)
                                     else viewModel.disableSource(source.id)
@@ -754,9 +795,8 @@ private fun SourceCollapsingTopBar(
 /** Z-Library、Venera 与日志共享一张玻璃卡。 */
 @Composable
 private fun SourceQuickTilesRow(
-    hasZLibrary: Boolean,
-    loggedIn: Boolean,
-    onLoginClick: () -> Unit,
+    breezeCount: Int,
+    onOpenBreezeRepo: () -> Unit,
     onRefreshVenera: () -> Unit,
     refreshPhase: SourceRefresh,
     onOpenDebugLog: () -> Unit,
@@ -778,29 +818,21 @@ private fun SourceQuickTilesRow(
             SourceQuickTile(
                 icon = {
                     WenkuIcon(
-                        WenkuSymbol.Shield, size = SourceQuickIconSize, active = loggedIn,
+                        WenkuSymbol.Shield, size = SourceQuickIconSize,
                         tint = MaterialTheme.colorScheme.primary, entrance = false,
                     )
                 },
-                name = "Z-Library",
+                name = tr("Breeze 源仓库"),
                 status = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (loggedIn) {
+                        if (breezeCount > 0) {
                             BreathingDot()
                             Spacer(modifier = Modifier.width(6.dp))
                         }
-                        SourceTileStatusText(
-                            text = when {
-                                loggedIn -> tr("已登录")
-                                hasZLibrary -> tr("未登录")
-                                else -> tr("未内置")
-                            }
-                        )
+                        SourceTileStatusText(text = tr("已收录 $breezeCount 个源"))
                     }
                 },
-                // Z-Library 未内置时这颗砖只作状态展示，不该把人带进一个必然失败的登录弹窗
-                onClick = onLoginClick,
-                enabled = hasZLibrary,
+                onClick = onOpenBreezeRepo,
                 modifier = Modifier.weight(1f)
             )
 
@@ -1077,6 +1109,8 @@ internal fun SourceGroupCard(
     onDelete: (BookSource) -> Unit,
     modifier: Modifier = Modifier,
     pausedOfficialSources: Set<String> = emptySet(),
+    speedResults: Map<String, SourceViewModel.SourceSpeed> = emptyMap(),
+    speedTesting: Boolean = false,
 ) {
     val previewLimit = if (group.kind == SourceGroupKind.COMIC) {
         COMIC_GROUP_PREVIEW_COUNT
@@ -1140,7 +1174,9 @@ internal fun SourceGroupCard(
                             onOpenNodeManager = if (source.id == "zlibrary") {
                                 onOpenNodeManager
                             } else null,
-                            onDelete = { onDelete(source) }
+                            onDelete = { onDelete(source) },
+                            speed = speedResults[source.id],
+                            speedTesting = speedTesting,
                         )
                     }
                     // 行分割线：左侧从文字起点开始（缩进 64），右侧到卡片边缘；最后一行不画
@@ -1332,6 +1368,8 @@ private fun SourceRow(
     onOpenNodeManager: (() -> Unit)?,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    speed: SourceViewModel.SourceSpeed? = null,
+    speedTesting: Boolean = false,
 ) {
     var showSourceInfo by remember(source.id) { mutableStateOf(false) }
     var infoAnchor by remember(source.id) { mutableStateOf<Rect?>(null) }
@@ -1411,6 +1449,14 @@ private fun SourceRow(
                         },
                         success = authed == true
                     )
+                }
+                // Saki Reader：测速结果徽标（贴近书源名称显示）
+                if (speed != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    SourceSpeedBadge(speed)
+                } else if (speedTesting) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    SourceMiniLabel(text = tr("测速中"), success = false)
                 }
             }
             Spacer(modifier = Modifier.height(2.dp))

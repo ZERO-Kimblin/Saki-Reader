@@ -15,10 +15,15 @@ import com.example.source.storage.SharedPreferencesSourceStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import android.os.SystemClock
 
 data class SourceNotice(val message: String, val failed: Boolean = false)
 enum class SourceRefresh { IDLE, BUSY, DONE }
@@ -273,6 +278,67 @@ class SourceViewModel(
                 _refresh.compareAndSet(SourceRefresh.DONE, SourceRefresh.IDLE)
             }
         }
+    }
+
+    // ── Saki Reader：书源测速 ───────────────────────────────────────────────
+    data class SourceSpeed(val latencyMs: Long? = null, val error: String? = null, val measuredAt: Long = 0L)
+
+    private val _speedResults = MutableStateFlow<Map<String, SourceSpeed>>(emptyMap())
+    val speedResults = _speedResults.asStateFlow()
+    private val _speedTesting = MutableStateFlow(false)
+    val speedTesting = _speedTesting.asStateFlow()
+    private val _speedProgress = MutableStateFlow(0 to 0)
+    val speedProgress = _speedProgress.asStateFlow()
+
+    /** 对所有已启用书源测速：以一次真实搜索耗时作为延迟，超时/失败标记为不可用。 */
+    fun testAllSourceSpeeds(keyword: String = "的") {
+        if (!_speedTesting.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val sources = sourceManager.allSources.value
+                    .filter { (sourceManager.enabledStates.value[it.id] ?: true) && it.id !in sourceManager.pausedOfficialSourceIds.value }
+                _speedResults.value = emptyMap()
+                _speedProgress.value = 0 to sources.size
+                val sem = Semaphore(6)
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                kotlinx.coroutines.coroutineScope {
+                    sources.forEach { source ->
+                        launch {
+                            sem.withPermit {
+                                val speed = measureSource(source, keyword)
+                                _speedResults.update { it + (source.id to speed) }
+                                val d = done.incrementAndGet()
+                                _speedProgress.value = d to sources.size
+                            }
+                        }
+                    }
+                }
+            } finally {
+                _speedTesting.value = false
+            }
+        }
+    }
+
+    private suspend fun measureSource(source: BookSource, keyword: String): SourceSpeed {
+        val started = SystemClock.elapsedRealtime()
+        val result = withTimeoutOrNull(9_000L) {
+            runCatching { source.search(keyword) }.getOrNull()
+        }
+        val elapsed = SystemClock.elapsedRealtime() - started
+        return when {
+            result == null -> SourceSpeed(latencyMs = null, error = tr("超时"), measuredAt = System.currentTimeMillis())
+            result is SourceResult.Success -> {
+                val ms = elapsed.coerceAtLeast(1L)
+                if (result.data.isEmpty()) SourceSpeed(latencyMs = ms, error = null, measuredAt = System.currentTimeMillis())
+                else SourceSpeed(latencyMs = ms, error = null, measuredAt = System.currentTimeMillis())
+            }
+            result is SourceResult.Error -> SourceSpeed(latencyMs = null, error = tr("不可用"), measuredAt = System.currentTimeMillis())
+            else -> SourceSpeed(latencyMs = null, error = tr("不可用"), measuredAt = System.currentTimeMillis())
+        }
+    }
+
+    fun clearSpeedResults() {
+        _speedResults.value = emptyMap()
     }
 
     /** Legacy callers can refresh the full catalog; the adult-content gate is retired. */

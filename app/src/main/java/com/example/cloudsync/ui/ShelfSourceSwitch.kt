@@ -1,23 +1,29 @@
 package com.example.cloudsync.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,10 +32,9 @@ import com.example.i18n.tr
 import com.example.ui.theme.MintPrimary
 
 /**
- * 书架「本地收藏 / 云端收藏」切换条。
+ * 书架「本地收藏 / 云端收藏」切换条（Saki Reader 焕新版）。
  *
- * 视觉沿用 Saki 的分段胶囊风格（与 FavoritesPanel 的排序胶囊一致）：
- * 选中项用 MintPrimary 淡背景 + 描边，未选中用半透明 surface。
+ * 大圆角分段胶囊 + 带图标的选中态 + 选中指示点，触控高度更友好。
  */
 @Composable
 fun ShelfSourceSwitch(
@@ -39,15 +44,16 @@ fun ShelfSourceSwitch(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
-            .padding(3.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+            .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SwitchChip(
             label = tr("本地收藏"),
-            icon = null,
+            icon = Icons.Filled.Star,
             selected = !showsCloud,
             modifier = Modifier.weight(1f),
             onClick = { if (showsCloud) onToggle() },
@@ -70,27 +76,43 @@ private fun SwitchChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) MintPrimary.copy(alpha = 0.18f) else Color.Transparent,
+        animationSpec = tween(220), label = "switchChipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) MintPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+        animationSpec = tween(220), label = "switchChipFg",
+    )
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (selected) MintPrimary.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
             .border(
-                if (selected) 0.5.dp else androidx.compose.ui.unit.Dp.Hairline,
-                if (selected) MintPrimary.copy(alpha = 0.45f) else androidx.compose.ui.graphics.Color.Transparent,
-                RoundedCornerShape(11.dp),
+                if (selected) 0.75.dp else 0.dp,
+                if (selected) MintPrimary.copy(alpha = 0.45f) else Color.Transparent,
+                RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = if (selected) MintPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(0.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
             Text(
                 text = label,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) MintPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                color = fg,
             )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MintPrimary)
+                )
+            }
         }
     }
 }

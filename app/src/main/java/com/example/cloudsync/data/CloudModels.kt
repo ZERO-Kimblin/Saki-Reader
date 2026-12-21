@@ -21,8 +21,9 @@ import androidx.room.PrimaryKey
 
 /** 支持的云端源（对应 Breeze 中的禁漫天堂 / 拷贝漫画插件）。 */
 enum class CloudSource(val id: String, val displayName: String, val localSourceId: String) {
-    JM("jm", "禁漫天堂", "jm"),
-    COPY("copymanga", "拷贝漫画", "copy_manga");
+    // 本地书源 id 必须与 JsComicSource.id（"js_" + sourceKey）一致，否则云端收藏点开时找不到书源。
+    JM("jm", "禁漫天堂", "js_jm"),
+    COPY("copymanga", "拷贝漫画", "js_copy_manga");
 
     companion object {
         fun of(id: String): CloudSource? = entries.firstOrNull { it.id == id }

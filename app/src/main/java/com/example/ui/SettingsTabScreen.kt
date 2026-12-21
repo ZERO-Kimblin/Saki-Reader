@@ -704,6 +704,7 @@ fun SettingsTabScreen(
                     val mascotCtx = LocalContext.current
                     com.example.ui.mascot.MascotSourceStore.ensureLoaded(mascotCtx)
                     val mascotSource by com.example.ui.mascot.MascotSourceStore.source
+                    var showMascotPicker by remember { mutableStateOf(false) }
                     SettingsGroup {
                         GlassCard(
                             modifier = Modifier.fillMaxWidth().wenkuTabTitle(2, strength = .55f),
@@ -714,46 +715,41 @@ fun SettingsTabScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 SettingsSectionHeader(str.t("看板娘图源"))
-                                // 一键切换：直接换回图 2 的紫发魔女看板娘（离线内置）
+                                // 入口：进入看板娘挑选页（浏览开源图库 / 挑选 / 一键恢复紫发魔女）
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 6.dp),
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                        .clickable { showMascotPicker = true }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     androidx.compose.foundation.Image(
                                         painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.mascot_idle),
-                                        contentDescription = str.t("紫发魔女看板娘"),
+                                        contentDescription = str.t("挑选看板娘"),
                                         contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(56.dp),
+                                        modifier = Modifier.size(52.dp),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(str.t("紫发魔女看板娘"), fontWeight = FontWeight.SemiBold)
+                                        Text(str.t("挑选看板娘"), fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            if (mascotSource == com.example.ui.mascot.MascotImageSource.DEFAULT.id)
-                                                str.t("当前正在使用")
-                                            else str.t("点一下即可一键切换"),
+                                            str.t("进入图库挑选开源看板娘，或一键切回紫发魔女"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    val onDefault = mascotSource == com.example.ui.mascot.MascotImageSource.DEFAULT.id
                                     com.example.ui.wenku.WenkuPillButton(
-                                        text = if (onDefault) str.t("已启用") else str.t("一键切换"),
-                                        onClick = {
-                                            com.example.ui.mascot.MascotSourceStore.set(
-                                                mascotCtx,
-                                                com.example.ui.mascot.MascotImageSource.DEFAULT.id,
-                                            )
-                                            AppToast.makeText(mascotCtx, tr("已切换为紫发魔女看板娘"), Toast.LENGTH_SHORT).show()
-                                        },
-                                        primary = !onDefault,
-                                        enabled = !onDefault,
+                                        text = str.t("进入挑选"),
+                                        onClick = { showMascotPicker = true },
+                                        primary = true,
                                     )
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                com.example.ui.mascot.MascotImageSource.entries.forEach { source ->
+                                com.example.ui.mascot.MascotImageSource.entries
+                                    .filter { it.id != com.example.ui.mascot.MascotImageSource.CUSTOM.id }
+                                    .forEach { source ->
                                     val selected = mascotSource == source.id
                                     Row(
                                         modifier = Modifier.fillMaxWidth()
@@ -789,6 +785,9 @@ fun SettingsTabScreen(
                                 }
                             }
                         }
+                    }
+                    if (showMascotPicker) {
+                        com.example.ui.mascot.MascotPickerDialog(onDismiss = { showMascotPicker = false })
                     }
                 }
 
