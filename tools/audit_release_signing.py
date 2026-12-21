@@ -31,7 +31,7 @@ def api(path):
 
 for tag in ("v1.5.14", "v1.5.13", "v1.5.12", "v1.5.11"):
     try:
-        rel = api(f"/repos/YOUR_GITHUB/Saki-Reader/releases/tags/{tag}")
+        rel = api(f"/repos/ZERO-Kimblin/Saki-Reader/releases/tags/{tag}")
     except Exception as exc:  # noqa: BLE001
         print(tag, "取发布失败:", exc)
         continue

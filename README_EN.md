@@ -6,7 +6,7 @@
 
 An Android reader for novels, manga, and ebooks. Find titles online, organize your collection, and pick up where you left off offline.
 
-**[Download APK](https://github.com/YOUR_GITHUB/Saki-Reader/releases/latest)** · [简体中文](README.md)
+**[Download APK](https://github.com/ZERO-Kimblin/Saki-Reader/releases/latest)** · [简体中文](README.md)
 
 Android 7.0+ · ARM64
 
@@ -39,7 +39,7 @@ Android 7.0+ · ARM64
 
 ## Install & first steps
 
-1. Download the ARM64 APK from [GitHub Releases](https://github.com/YOUR_GITHUB/Saki-Reader/releases/latest) and install it.
+1. Download the ARM64 APK from [GitHub Releases](https://github.com/ZERO-Kimblin/Saki-Reader/releases/latest) and install it.
 2. Import local files from "Bookshelf → Import" or search novels, comics or aggregated results from "Library".
 3. Switch between "Local favorites" and "Cloud favorites" at the top of the Bookshelf; sign in to JM or CopyManga and tap refresh to sync your account favorites.
 4. Open "Settings → Mascot image source" to switch to the purple witch mascot with one tap.
@@ -62,6 +62,6 @@ For release builds, configure `release-signing.properties` (`storeFile`, `storeP
 
 ## Feedback & license
 
-Report issues or suggestions via [GitHub Issues](https://github.com/YOUR_GITHUB/Saki-Reader/issues).
+Report issues or suggestions via [GitHub Issues](https://github.com/ZERO-Kimblin/Saki-Reader/issues).
 
 Original source code is licensed under the [MIT License](LICENSE). Third-party content follows its own licenses. Cloud favorites protocols are modeled after the Breeze open-source plugins; Pixiv sign-in/discovery flows are inspired by [pixez-flutter](https://github.com/Notsfsssf/pixez-flutter), and reading UI interactions reference [Wenku8 Flutter](https://github.com/mikufoxxx/Wenku8_Flutter). Thanks to their authors and contributors.

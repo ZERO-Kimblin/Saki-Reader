@@ -132,7 +132,7 @@ internal class KeywordDictionary(private val context: Context) {
         }
         if (!due) return false
         val request = Request.Builder().url("https://raw.githubusercontent.com/EhTagTranslation/DatabaseReleases/master/db.text.json")
-            .header("User-Agent", "SakiReader/1.2 (+https://github.com/YOUR_GITHUB/Saki-Reader)").build()
+            .header("User-Agent", "SakiReader/1.2 (+https://github.com/ZERO-Kimblin/Saki-Reader)").build()
         val transport = SystemProxyResolver.resolve(context)?.let { client.newBuilder().proxy(it).build() } ?: client
         transport.newCall(request).executeCancellable().use { response ->
             if (!response.isSuccessful) return false

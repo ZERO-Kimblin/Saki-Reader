@@ -70,17 +70,17 @@ object TranslateModelManager {
         // 末尾保留两个海外直连作为最终兜底（境外用户或已挂代理时最快）。
         urls = listOf(
             // 1) ghproxy.net 代理 GitHub Release 直链（国内最常用的 GitHub 文件代理）
-            "https://ghproxy.net/https://github.com/YOUR_GITHUB/Saki-Reader/releases/download/v1.0.7/manga-bubble-seg-yolo26n.onnx",
+            "https://ghproxy.net/https://github.com/ZERO-Kimblin/Saki-Reader/releases/download/v1.0.7/manga-bubble-seg-yolo26n.onnx",
             // 2) jsDelivr 的 Fastly 节点（相对 cdn.jsdelivr.net 国内可达性更好）
-            "https://fastly.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader@main/models/manga-bubble-seg-yolo26n.onnx",
+            "https://fastly.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader@main/models/manga-bubble-seg-yolo26n.onnx",
             // 3) gh-proxy.com 代理 GitHub raw
-            "https://gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader/main/models/manga-bubble-seg-yolo26n.onnx",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader/main/models/manga-bubble-seg-yolo26n.onnx",
             // 4) jsDelivr 主域（2021 年 ICP 被吊销后国内时好时坏，仍保留）
-            "https://cdn.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader@main/models/manga-bubble-seg-yolo26n.onnx",
+            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader@main/models/manga-bubble-seg-yolo26n.onnx",
             // 5) 海外直连兜底：GitHub raw
-            "https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader/main/models/manga-bubble-seg-yolo26n.onnx",
+            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader/main/models/manga-bubble-seg-yolo26n.onnx",
             // 6) 海外直连兜底：GitHub Release（已作为 v1.0.7 asset 上传）
-            "https://github.com/YOUR_GITHUB/Saki-Reader/releases/download/v1.0.7/manga-bubble-seg-yolo26n.onnx",
+            "https://github.com/ZERO-Kimblin/Saki-Reader/releases/download/v1.0.7/manga-bubble-seg-yolo26n.onnx",
         ),
         minBytes = 4_000_000L,
         label = tr("气泡分割模型"),

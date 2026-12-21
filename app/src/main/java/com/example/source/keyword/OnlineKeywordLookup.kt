@@ -119,7 +119,7 @@ internal class OnlineKeywordLookup(
         if ((cooldowns[host] ?: 0) > now()) throw Unavailable("资料服务限流，请稍后重试")
         suspend fun execute(): JSONObject {
             httpClient().newCall(request.newBuilder()
-                .header("User-Agent", "SakiReader/1.2 (https://github.com/YOUR_GITHUB/Saki-Reader; keyword metadata)")
+                .header("User-Agent", "SakiReader/1.2 (https://github.com/ZERO-Kimblin/Saki-Reader; keyword metadata)")
                 .header("Accept", "application/json").build()).executeCancellable().use { response ->
                 if (response.code == 429 || response.code == 503) {
                     val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 86_400) ?: 300

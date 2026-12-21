@@ -84,7 +84,7 @@ internal class DevelopmentSourceBundleFetcher(
             require(root.get(flag) == false) { "Development manifest requests an active operation" }
         }
         val app = root.getJSONObject("app")
-        require(app.getString("repository") == "YOUR_GITHUB/Saki-Reader" &&
+        require(app.getString("repository") == "ZERO-Kimblin/Saki-Reader" &&
             app.getString("candidateCommit") == "cd461c49836d7bb517d49a976010fc825383c360" &&
             app.getString("formal304Commit") == "86e0949fae6961d0a5367837089cece6a2e1cd77")
         val files = linkedMapOf<String, FileSpec>()
@@ -207,7 +207,7 @@ internal class DevelopmentSourceBundleFetcher(
         internal const val COMMIT = "7bee74a7341c582ea3d7df9491c5aff1934c4ee2"
         internal const val MANIFEST_SHA = "0fedad8cefe9047925b732116d3c096dd00439028f8a2eb139ef9ff476202361"
         internal const val README_SHA = "2f32d6ff508021fcd5cbcae5dfe27980a7e2bfa4020f87de5ed4b5fdce653d18"
-        private const val ARCHIVE = "https://codeload.github.com/YOUR_GITHUB/Saki-Reader-Sources/zip/$COMMIT"
+        private const val ARCHIVE = "https://codeload.github.com/ZERO-Kimblin/Saki-Reader-Sources/zip/$COMMIT"
         private const val PREFIX = "Saki-Reader-Sources-$COMMIT/"
         private const val MIGRATION = "migration-bundle/"
         private const val MANIFEST = "whole-source-index.json"

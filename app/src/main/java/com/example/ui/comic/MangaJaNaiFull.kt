@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 internal object MangaJaNaiFull {
     const val MODEL_BYTES = 67_191_396L
     const val SHA256 = "c985d6b78ed1a659867cd5697ce80743ad9ddd73868f463e69c824f15f169eb0"
-    private const val PACK_URL = "https://github.com/YOUR_GITHUB/Saki-Reader/releases/download/v1.3.6/MangaJaNai-full-v1-fp32.zip"
+    private const val PACK_URL = "https://github.com/ZERO-Kimblin/Saki-Reader/releases/download/v1.3.6/MangaJaNai-full-v1-fp32.zip"
     private const val MODEL_URL = "https://huggingface.co/haesslerian/MangaJaNai_V1_ONNX/resolve/2f67ff30209f2e0c75b7c55e6f3ffc3adbc960f7/2x_MangaJaNai_1200p_V1_ESRGAN_70k.onnx"
     private const val HALO = 16
     private val lock get() = MangaJaNai.lock

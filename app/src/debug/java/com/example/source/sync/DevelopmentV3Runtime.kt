@@ -74,7 +74,7 @@ internal class DevelopmentV3Runtime(
 
 private object DevelopmentV3GitHubFetcher : SourceCatalogFetcher {
     // Home of the reviewed developer channel, not the archive or production directory.
-    private const val URL = "https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/" +
+    private const val URL = "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/" +
         "refs/heads/migration/full-source-38/runtime-v3/engine-4/catalog.json"
 
     private val client = OkHttpClient.Builder()

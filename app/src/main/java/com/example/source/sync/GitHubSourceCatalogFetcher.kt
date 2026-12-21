@@ -66,19 +66,19 @@ class GitHubSourceCatalogFetcher internal constructor(
 
     companion object {
         internal const val RUNTIME_CATALOG_URL =
-            "https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/refs/heads/main/runtime-v5/catalog.json"
+            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/main/runtime-v5/catalog.json"
         internal val RUNTIME_CATALOG_MIRROR_URLS = listOf(
             RUNTIME_CATALOG_URL,
-            "https://YOUR_GITHUB.github.io/Saki-Reader-Sources/runtime-v5/catalog.json",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/runtime-v5/catalog.json",
-            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/runtime-v5/catalog.json",
-            "https://jsd.onmicrosoft.cn/gh/YOUR_GITHUB/Saki-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://testingcf.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://fastly.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://gcore.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://cdn.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://ZERO-Kimblin.github.io/Saki-Reader-Sources/runtime-v5/catalog.json",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/runtime-v5/catalog.json",
+            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/runtime-v5/catalog.json",
+            "https://jsd.onmicrosoft.cn/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://testingcf.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://fastly.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://gcore.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
+            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
         )
         const val CATALOG_URL =
-            "https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/refs/heads/channel/public/catalog.json"
+            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/channel/public/catalog.json"
     }
 }

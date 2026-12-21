@@ -194,15 +194,15 @@ internal class UnifiedSourceRepoFetcher(
 
     companion object {
         val MIRROR_BASES = listOf(
-            "https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/refs/heads/main/v6",
-            "https://YOUR_GITHUB.github.io/Saki-Reader-Sources/v6",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6",
-            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6",
-            "https://jsd.onmicrosoft.cn/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
-            "https://testingcf.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
-            "https://fastly.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
-            "https://gcore.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
-            "https://cdn.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
+            "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/main/v6",
+            "https://ZERO-Kimblin.github.io/Saki-Reader-Sources/v6",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6",
+            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6",
+            "https://jsd.onmicrosoft.cn/gh/ZERO-Kimblin/Saki-Reader-Sources@main/v6",
+            "https://testingcf.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/v6",
+            "https://fastly.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/v6",
+            "https://gcore.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/v6",
+            "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/v6",
         )
 
         private fun defaultClient(): OkHttpClient = SharedHttpTransport.builder()

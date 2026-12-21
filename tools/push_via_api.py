@@ -8,7 +8,7 @@ import subprocess
 import urllib.error
 import urllib.request
 
-OWNER, REPO = "YOUR_GITHUB", "Saki-Reader"
+OWNER, REPO = "ZERO-Kimblin", "Saki-Reader"
 
 
 def git(*args, binary=False):

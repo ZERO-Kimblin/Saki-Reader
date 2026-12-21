@@ -213,8 +213,8 @@ class UnifiedSourceRepoTest {
         val client = Call.Factory { req: Request ->
             val u = req.url.toString()
             val reply: Pair<Int, ByteArray> = when {
-                u == "https://YOUR_GITHUB.github.io/Saki-Reader-Sources/v6/manifest.json" -> 200 to staleManifest
-                u == "https://fastly.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6/manifest.json" -> 200 to freshManifest
+                u == "https://ZERO-Kimblin.github.io/Saki-Reader-Sources/v6/manifest.json" -> 200 to staleManifest
+                u == "https://fastly.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/v6/manifest.json" -> 200 to freshManifest
                 u.endsWith("/sources/fn/script.js") -> 200 to scriptBytes
                 else -> 404 to ByteArray(0)
             }
@@ -253,9 +253,9 @@ class UnifiedSourceRepoTest {
             val u = req.url.toString()
             calls += u
             val reply: Pair<Int, ByteArray> = when {
-                u == "https://YOUR_GITHUB.github.io/Saki-Reader-Sources/v6/manifest.json" -> 200 to staleManifest
-                u == "https://gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6/manifest.json" -> 200 to staleManifest
-                u == "https://hk.gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6/manifest.json" -> 200 to freshManifest
+                u == "https://ZERO-Kimblin.github.io/Saki-Reader-Sources/v6/manifest.json" -> 200 to staleManifest
+                u == "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json" -> 200 to staleManifest
+                u == "https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json" -> 200 to freshManifest
                 u.endsWith("/sources/fn/script.js") -> 200 to scriptBytes
                 else -> 404 to ByteArray(0)
             }
@@ -275,7 +275,7 @@ class UnifiedSourceRepoTest {
         val fetched = UnifiedSourceRepoFetcher(client).fetch { _, _ -> null }
         assertEquals(4, fetched.manifest.revision)
         // First stale manifest triggered script verification once per mirror (9), then second identical stale digest skipped script fetches entirely (still 9, not 18)
-        val hkManifestIdx = calls.indexOf("https://hk.gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6/manifest.json")
+        val hkManifestIdx = calls.indexOf("https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json")
         assertTrue(hkManifestIdx > 0)
         val callsBeforeFreshManifest = calls.subList(0, hkManifestIdx)
         assertEquals(UnifiedSourceRepoFetcher.MIRROR_BASES.size, callsBeforeFreshManifest.count { it.endsWith("/sources/fn/script.js") })
@@ -301,7 +301,7 @@ class UnifiedSourceRepoTest {
 
         val proxyFetched = UnifiedSourceRepoFetcher(
             customManifestUrl = {
-                "https://gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6/manifest.json"
+                "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json"
             },
         ).fetch { _, _ -> null }
         assertTrue("Expected proxy revision >= 4, got ${proxyFetched.manifest.revision}", proxyFetched.manifest.revision >= 4)

@@ -2539,7 +2539,7 @@ MultiLanguageSearchTest 4 项（含 9.4 万行真实资产端到端导入+查询
 
 ## 10. 第十二轮执行（2026-09-04：合作者 v1.0.1 整合 + 四项用户任务）
 
-**背景**：合作者在上游仓库（github.com/YOUR_GITHUB/Saki-Reader）push 了 v1.0.1。
+**背景**：合作者在上游仓库（github.com/ZERO-Kimblin/Saki-Reader）push 了 v1.0.1。
 对比分析（`.tmp-repos/EASYREADER-collab` 克隆）确认本地已有 JS 源域 5 个文件的等价变更
 （JsComicSource/JsMessageHandler/JsSourceProxy/ComicLocalImporter/GenericCoverLoader），
 其余 v1.0.1 特性按「冲突保留本地版」原则整合。
@@ -4017,7 +4017,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 
 ### 未做
 
-- 本轮未重跑 JVM / instrumentation 测试，也未安装到用户手机。GitHub 仓库已由 `EASYREADER` 改名为 `Saki-Reader`（显示名 Saki Reader）；提交 `bb24ec6` 已推送至 `main`，`v1.2.0` 标签和公开 Release 已发布：[Saki Reader v1.2.0](https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.0)。Release 附件为构建好的 `Saki-Reader-v1.2.0.apk`，23,307,407 B，SHA-256 `f48ad0c5a980a8b52361cb1be5e1704a0995c9f3f5202fb05a67006a36620dd3`。APK 由本机构建环境的 Android debug 证书签名；应用商店发布前需用目标渠道正式密钥重签。
+- 本轮未重跑 JVM / instrumentation 测试，也未安装到用户手机。GitHub 仓库已由 `EASYREADER` 改名为 `Saki-Reader`（显示名 Saki Reader）；提交 `bb24ec6` 已推送至 `main`，`v1.2.0` 标签和公开 Release 已发布：[Saki Reader v1.2.0](https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.0)。Release 附件为构建好的 `Saki-Reader-v1.2.0.apk`，23,307,407 B，SHA-256 `f48ad0c5a980a8b52361cb1be5e1704a0995c9f3f5202fb05a67006a36620dd3`。APK 由本机构建环境的 Android debug 证书签名；应用商店发布前需用目标渠道正式密钥重签。
 - `promo` 某些作品录屏的发行授权没有由此轮取得；README 仅引用品牌图和不含漫画作品画面的界面素材。
 
 ### 踩到的坑
@@ -4030,10 +4030,10 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 
 ### 已落地
 
-- README、设置页 GitHub 项目卡片和翻译模型备用下载链接统一为 `https://github.com/YOUR_GITHUB/Saki-Reader`；最新提交 `8c29a57` 已推送到 `main`。
+- README、设置页 GitHub 项目卡片和翻译模型备用下载链接统一为 `https://github.com/ZERO-Kimblin/Saki-Reader`；最新提交 `8c29a57` 已推送到 `main`。
 - 使用原有 Android Studio JBR 21.0.10 构建 `:app:assembleRelease --offline`，未安装或切换 JDK。Codex Windows 命令环境下将本次进程的 `TEMP` / `TMP` 指向 `C:\Temp` 后构建通过，耗时 6 分 17 秒。
 - APK 校验：版本 `1.2.0 / 201`，仅 `arm64-v8a`，23,307,647 B；`apksigner` 的 APK v2 签名验证通过，签名者 `CN=Android Debug`。SHA-256：`65680c4bfbec0a3d4b347fbbc5468b82bb802abe0c892e1922c7abafdec1833b`。
-- 已替换 GitHub v1.2.0 Release 的 APK 附件并更新 SHA-256；GitHub 返回的附件摘要与本机构建产物一致，下载链接仍为 `https://github.com/YOUR_GITHUB/Saki-Reader/releases/download/v1.2.0/Saki-Reader-v1.2.0.apk`。旧附件已移除，Release 说明保留成人源入口步骤：设置页连按六次「主色按钮实时联动效果」显示「高级内容」，再打开「带你登大郎~~~」。
+- 已替换 GitHub v1.2.0 Release 的 APK 附件并更新 SHA-256；GitHub 返回的附件摘要与本机构建产物一致，下载链接仍为 `https://github.com/ZERO-Kimblin/Saki-Reader/releases/download/v1.2.0/Saki-Reader-v1.2.0.apk`。旧附件已移除，Release 说明保留成人源入口步骤：设置页连按六次「主色按钮实时联动效果」显示「高级内容」，再打开「带你登大郎~~~」。
 - `v1.2.0` 标签已移到包含新 GitHub 链接的提交 `8c29a57`，使 Release 源码归档与新 APK 对齐。
 
 ### 未做
@@ -4194,7 +4194,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 此前已验收的多语言搜索、简称 / 缓存、Tab 动画、滚动卡片、原生复制及既有漫画滚动进度工作纳入本次发布；原上游漫画源修复保留。
 - 131 核心 + 47 Compose Native + 3 真实网络，共 181 项通过。真实 Github API 与正式发布页回退读到 1.2.1；旧正式版不误报为本地 1.2.2 的新版。androidTest 编译与 Release 构建成功且输入稳定。
 - APK 24,001,884 B，SHA-256 `520605e895fc91427f847739b6ea6f52d6b405d1c95592068c96df15572ddcd0`；签名 / 身份 / arm64 / 16KB 对齐 / CRC / 词库核验通过，与本地 v5 同证书；旧 GitHub 1.2.1 证书不同，README / Release 明确先备份再迁移。
-- GitHub `main` 与 `v1.2.2` 已推送至 `38d76801`；正式 Release `https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.2` 已公开，APK 与 SHA256SUMS 上传并匹配 GitHub 服务端 digest。发布后生产客户端 API 与官方回退都读到 1.2.2。记录 `artifacts/release-1.2.2/github-publication.json`；公开报告 `docs/release-1.2.2-2026-10-05.md`。
+- GitHub `main` 与 `v1.2.2` 已推送至 `38d76801`；正式 Release `https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.2` 已公开，APK 与 SHA256SUMS 上传并匹配 GitHub 服务端 digest。发布后生产客户端 API 与官方回退都读到 1.2.2。记录 `artifacts/release-1.2.2/github-publication.json`；公开报告 `docs/release-1.2.2-2026-10-05.md`。
 
 ### 未做
 
@@ -4215,7 +4215,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 共享阅读器 URL / 请求头缓存 key，缓存优先且不排网络名额；跳过空缓存探测的 504 重试。神回专用缩略图 3 / 大封面 1 并发、同页请求合并、请求级渐进 JPEG，12MB 小图 LRU 与长条漫中段缩略图。
 - 按用户要求统一为 Saki Reader；桌面名称、欢迎 / 关于、分享文案、新内置指南与图片导出目录一致。版本 1.2.3 / 204，README / CHANGELOG 与发布说明同步。
 - 41 项 JVM / Compose Native 回归、68 项书架静态检查通过；Release 构建期间全部源码与资源输入一致。APK 24,005,868 B，SHA-256 `0aa92167395ba2d9072d201fbc0118285c6770765f3d730f30987c2a69ddfba9`，与 1.2.2 同证书；版本 / 名称 / arm64 / 16KB 对齐 / CRC / 捆绑词库校验通过。
-- GitHub `main` 与 `v1.2.3` 已推送至 `250005b1`；正式 Release `https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.3` 已公开，APK 与 SHA256SUMS 的服务端 digest 已核对。
+- GitHub `main` 与 `v1.2.3` 已推送至 `250005b1`；正式 Release `https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.3` 已公开，APK 与 SHA256SUMS 的服务端 digest 已核对。
 - 发布后生产更新检查与强制官方回退均读到 1.2.3；1 项真实 HTTPS 测试通过，本轮合计 42 项测试通过。结果记录 `artifacts/release-1.2.3/live-update-results.json`，原始 XML 在 `live-test-results/`。
 - 专项报告 `docs/god-cover-loading-2026-10-05.md`、发布报告 `docs/release-1.2.3-2026-10-05.md`；APK、XML、构建日志和发布回执在 `artifacts/release-1.2.3/`。
 
@@ -4297,7 +4297,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 玻璃捕获修正：阅读背景绘制必须放在 `layerBackdrop` 内，源层不能只捕获透明文字，否则跨窗口合成会透出底层清晰正文，形成双层文字影像。小说五主题截图复核后再发布。
 - 正式包冷启动补查发现：Splash 的取消路径在 `finally` 中继续导航，遇到配置重建 / 离开组合会从已移除的 entry 再发跳转，触发 home 的 INITIALIZED→DESTROYED 崩溃；取消直接重抛、仅正常完成才导航，并使用最新回调。补充 3 个生命周期回归测试后重新构建正式包。
 - 最终正式包模拟器验收：swangle / 禁用 Vulkan 后端下覆盖安装、两次冷启动及启动期窗口变化通过；swiftshader_indirect 的 QEMU 宿主访问违规已由 Windows 事件日志确认，未当成 Android 应用崩溃。
-- 发布完成：GitHub main / v1.2.5 `2ab77a160d4541bb7738ff2687d0752933165ae0`；Release ID 405449572，正式链接 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.5 。APK + SHA256SUMS 两个附件的服务端大小 / digest、最新稳定版标记和 tag 源码提交均已复核；原始回执 `novel-reader/artifacts/release-1.2.5/github-verification.json`。
+- 发布完成：GitHub main / v1.2.5 `2ab77a160d4541bb7738ff2687d0752933165ae0`；Release ID 405449572，正式链接 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.5 。APK + SHA256SUMS 两个附件的服务端大小 / digest、最新稳定版标记和 tag 源码提交均已复核；原始回执 `novel-reader/artifacts/release-1.2.5/github-verification.json`。
 
 ## 47. 第五十三轮执行（2026-10-07：漫画设置逐项打磨，1.2.5）
 
@@ -4359,7 +4359,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 
 - 手机动态尺寸切换在主机CPU96%时出现输入ANR，未计通过；固定配置冷启动后阅读 / 设置通过。正式包覆盖安装、冷启动ok（5226ms），随后Windows QEMU宿主0xc0000005退出，持续正式包UI运行未验证；事件与失败日志归档。
 
-- 发布完成：main / v1.2.5 `ae7a44a75ea99b75a35c256592778149723902a6`；保留Release ID405449572和原链接 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.5 。两个最终附件 Saki-Reader-v1.2.5.apk / SHA256SUMS.txt 的大小与服务端digest、最新稳定版、标签提交均验证；回执 artifacts/release-1.2.5-translation-rebuild/github-verification.json。
+- 发布完成：main / v1.2.5 `ae7a44a75ea99b75a35c256592778149723902a6`；保留Release ID405449572和原链接 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.5 。两个最终附件 Saki-Reader-v1.2.5.apk / SHA256SUMS.txt 的大小与服务端digest、最新稳定版、标签提交均验证；回执 artifacts/release-1.2.5-translation-rebuild/github-verification.json。
 
 ## 49. 第五十五轮执行（2026-10-07：1.2.6 原文件分享与收藏链接）
 
@@ -4380,7 +4380,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - Windows Robolectric FileProvider 根路径分隔符兼容问题，原文件读验证迁到 Android；不修改生产路径配置来迁就测试。
 - 回归发现下载取消时普通 IOException 先到，DAO 的取消检查使旧 catch 留下“下载中”；先不可取消地落盘暂停，再传播取消。
 
-- 发布完成：main / v1.2.6 `6d9b00cc82ab14e74f9777c1f0c2d2e9180b7d04`；Release ID 405714602，最新稳定版 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.6；APK / SHA256SUMS.txt 两附件大小与服务端 digest、远程标签提交均验证一致。1.2.5 历史 Release 未替换。回执 artifacts/release-1.2.6/github-verification.json。
+- 发布完成：main / v1.2.6 `6d9b00cc82ab14e74f9777c1f0c2d2e9180b7d04`；Release ID 405714602，最新稳定版 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.6；APK / SHA256SUMS.txt 两附件大小与服务端 digest、远程标签提交均验证一致。1.2.5 历史 Release 未替换。回执 artifacts/release-1.2.6/github-verification.json。
 
 
 ## 50. 第五十六轮执行（2026-10-07：1.2.7 缩放 / 底栏 / 收藏修复）
@@ -4404,7 +4404,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 手机与平板应使用真实容器尺寸注入双指手势，测试固定像素内容比容器小会缺少平移余量、掩盖错误惯性；增加全屏对角捏合及正常拖动惯性对照。
 - 拷贝漫画 loadInfo 的联网 / 登录失败被旧收藏检查直接标记成来源失效，同时其 metadata 无公开 URL，两个问题需分别修复。
 
-- 发布完成：main / v1.2.7 `d548856884528943e6fc1f1782e7a1d8a55fc15b`；Release ID 405783068，最新稳定版 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.7；APK / SHA256SUMS.txt 两附件大小与服务端 digest、远程 main / 标签提交均已核验。1.2.6 的 Release ID、说明与附件 ID / 大小 / digest 保持不变。回执 artifacts/release-1.2.7/github-verification.json。
+- 发布完成：main / v1.2.7 `d548856884528943e6fc1f1782e7a1d8a55fc15b`；Release ID 405783068，最新稳定版 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.7；APK / SHA256SUMS.txt 两附件大小与服务端 digest、远程 main / 标签提交均已核验。1.2.6 的 Release ID、说明与附件 ID / 大小 / digest 保持不变。回执 artifacts/release-1.2.7/github-verification.json。
 
 ## 51. 第五十七轮执行（2026-10-08：四档画质增强重构与大图放大加载修复）
 
@@ -4435,7 +4435,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 
 - 用户明确授权发布 GitHub；版本升级 1.2.8 / 209，README 最新下载 / 徽章 / 安装 / 功能 / 测试定义 / 历史表、CHANGELOG 与本指南同步。
 - 发布包含上一轮四档增强及普通锐化重构、增强大图放大加载修复；逐项核对 280 项已验证漫画回归对应的源码 / 资源，发布准备只改版本号。
-- 发布报告 `docs/release-1.2.8-2026-10-09.md`，正式 APK、SHA256SUMS.txt、构建与 GitHub 回执归档 `artifacts/release-1.2.8/`；正式构建 24,094,767 B，实际版本 1.2.8 / 209；原证书、CRC / 16 KiB ZIP 对齐、811 项构建输入、模型与许可字节一致性通过；SHA256 `8aeba76847513868157c6c8e5ab1e28a5f4f03eb871332b4e0ba7b597004379f`。GitHub Release `407030136` 已公开并设为 Latest，发布页 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.8。
+- 发布报告 `docs/release-1.2.8-2026-10-09.md`，正式 APK、SHA256SUMS.txt、构建与 GitHub 回执归档 `artifacts/release-1.2.8/`；正式构建 24,094,767 B，实际版本 1.2.8 / 209；原证书、CRC / 16 KiB ZIP 对齐、811 项构建输入、模型与许可字节一致性通过；SHA256 `8aeba76847513868157c6c8e5ab1e28a5f4f03eb871332b4e0ba7b597004379f`。GitHub Release `407030136` 已公开并设为 Latest，发布页 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.8。
 
 - GitHub 源码提交 `0c4dd2b5608dd94a99fa897d55921cd2b15077e7`，`main` / `v1.2.8` 指向一致；811 项构建输入逐项与提交 blob 核对通过，远端 README 与版本文件一致。APK `24,094,767` B 和 SHA256SUMS.txt 92 B，服务端 SHA256 与本地一致；1.2.7 Release 与历史标签未改动。完整回执 `artifacts/release-1.2.8/github-verification.json`。
 
@@ -4457,7 +4457,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 补齐卷页增强失败提示与处理进度；最终图退役临时预览，卷页缓存拒绝迟到预览覆盖。设置共享原始细节、统一几何和可重试失败，enhance-v3 缓存指纹。
 - 版本 1.2.9 / 210；README、CHANGELOG 和本指南同步。报告 `docs/comic-enhancement-visibility-1.2.9-2026-10-09.md`；对比证据归档 `artifacts/enhancement-visibility-2026-10-09/`。
 - 286 / 286 项漫画 JVM / Robolectric 回归通过（35 个套件，无跳过），UI gate / 指南覆盖检查通过；同步更新临时预览完成即退役的生命周期断言。Android 测试源码编译通过，但没有执行。
-- 正式 APK 24,096,983 B，实际版本 1.2.9 / 210；原证书、CRC / 16 KiB ZIP 对齐、812 项构建输入、模型与许可字节一致性通过。SHA256 `b07f8546bbb371ed3a1e9c3e5bcbbce58299cb9859ed5ad5c486f566903e83eb`；归档 `artifacts/release-1.2.9/`，GitHub Release `407097106` 已公开并设为 Latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.2.9。
+- 正式 APK 24,096,983 B，实际版本 1.2.9 / 210；原证书、CRC / 16 KiB ZIP 对齐、812 项构建输入、模型与许可字节一致性通过。SHA256 `b07f8546bbb371ed3a1e9c3e5bcbbce58299cb9859ed5ad5c486f566903e83eb`；归档 `artifacts/release-1.2.9/`，GitHub Release `407097106` 已公开并设为 Latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.2.9。
 
 - GitHub 源码提交 `2ad0185422dc8dd0be53c97f0fd8e4b3a1bd10c1`；`main` / `v1.2.9` 指向一致，812 项构建输入与提交 blob 逐项相符；远端 README / 版本文件一致。APK 24,096,983 B 与 SHA256SUMS.txt 92 B，服务端大小、SHA256 与本地一致，1.2.8 Release 和标签未改动；完整回执 `artifacts/release-1.2.9/github-verification.json`。
 
@@ -4479,7 +4479,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 相邻页完成后补齐已创建纹理；翻页、拖动和自动翻页期间延后刷新，落定后补齐。先校验页码再替换待刷新任务，旧跨页回调不能取消新页；迟到预览不能覆盖最终增强图。
 - 保留双页、RTL、拆页、本页旋转以及既有增强算法和缓存预算。新增 ComicCurlEnhancementPagingTest；290 / 290 项漫画 JVM / Robolectric 回归通过，36 个套件，无失败 / 错误 / 跳过。UI gate、Release 构建和 Android 测试源码编译通过；没有设备实测。
 - 版本 1.3.0 / 211；正式 APK 24,099,067 B，arm64-v8a，沿用 1.2.9 证书。签名、ZIP CRC、16 KiB ZIP 对齐、模型 / 许可字节和 813 项构建输入验证通过。SHA256 `3ec4fabaf366cdc51bed771232ffba3264eb0afbdb1a8730ed7debb3cd3594c9`；副本 `releases/Saki-Reader-v1.3.0.apk`。
-- 本地保存的 GitHub 发布回执记录 Release `407861385`，提交 `90249411036097b4d7c9c7b7c4179d1c3216c7af`，main / 标签、README / 版本文件和附件校验一致，1.2.9 历史发布未变。发布链接 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.3.0 。这些是当时的回执，本次文档更新未联网重新核验 GitHub 状态。
+- 本地保存的 GitHub 发布回执记录 Release `407861385`，提交 `90249411036097b4d7c9c7b7c4179d1c3216c7af`，main / 标签、README / 版本文件和附件校验一致，1.2.9 历史发布未变。发布链接 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.3.0 。这些是当时的回执，本次文档更新未联网重新核验 GitHub 状态。
 - 报告 `docs/comic-curl-enhancement-paging-1.3.0-2026-10-09.md`；测试、构建和发布回执归档 `artifacts/release-1.3.0/`。此次只是补齐漏记，未重新构建或发布。
 
 ### 未做
@@ -4762,7 +4762,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 
 - 1.3.7 采用另一证书，不能承诺覆盖升级；本版以实际已发布 1.3.8 包校验证书、包名与递增版本。离线脚本不代替实时可用性，旧设备链路明确标注来源版本。
 
-第 66 章发布回执：源码、README/CHANGELOG 和 3 张用户已批准截图已推送 0a78a053，v1.3.9 指向同一提交；GitHub Release 412301800 已发布并成为 Latest。APK 28949433 B，SHA256 4928ecc21b541c1e4a9da8bf29d2f53ae3ba1f4fb5ac114892f432d1240ca5eb，服务端大小/摘要与本地一致；SHA256SUMS 同时上传。主分支、README、版本文件与标签核对通过；1.3.6/1.3.7/1.3.8 Release、标签及附件原样保留。本版满足从 1.3.8 覆盖升级条件，未做手机安装；未重新进行 MYCOMIC/全站在线或模拟器检查。回执 artifacts/release-1.3.9/github-verification.json，下载 https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.3.9。
+第 66 章发布回执：源码、README/CHANGELOG 和 3 张用户已批准截图已推送 0a78a053，v1.3.9 指向同一提交；GitHub Release 412301800 已发布并成为 Latest。APK 28949433 B，SHA256 4928ecc21b541c1e4a9da8bf29d2f53ae3ba1f4fb5ac114892f432d1240ca5eb，服务端大小/摘要与本地一致；SHA256SUMS 同时上传。主分支、README、版本文件与标签核对通过；1.3.6/1.3.7/1.3.8 Release、标签及附件原样保留。本版满足从 1.3.8 覆盖升级条件，未做手机安装；未重新进行 MYCOMIC/全站在线或模拟器检查。回执 artifacts/release-1.3.9/github-verification.json，下载 https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.3.9。
 
 
 ## 67. 第七十三轮执行（2026-10-14：发现交互与真实排序返工，发布 1.3.10）
@@ -4776,7 +4776,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 - 第 67 章补充：跨书源状态筛选隔离；切到另一书源重置状态选择，仅参考当前启用源的目录和作品状态。新增 Compose 回归覆盖 A 源完结 → B 源未提供状态，B 仍显示作品且不出现状态筛选。首个正式构建完成后仍发现此问题，未发布该候选包，修复后再次构建。
 
 
-- 第 67 章最终发布回执：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.3.10；APK ce3a4ffe3c9625468840b67e6859364daa734feea14931525e3e2d7aaa4cd0c2，28957313 B。用户要求直接构建上传，未发送新截图、未等待截图审批。本轮未启动模拟器；桌面线上链路与 Compose 回归证据分开记录。
+- 第 67 章最终发布回执：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.3.10；APK ce3a4ffe3c9625468840b67e6859364daa734feea14931525e3e2d7aaa4cd0c2，28957313 B。用户要求直接构建上传，未发送新截图、未等待截图审批。本轮未启动模拟器；桌面线上链路与 Compose 回归证据分开记录。
 - 最后一个只涉及 Comick 游标映射初始化的 JS 字符串补丁在补编译中进入正式包，DEX 存在修复标记，源码输入冻结一致；复用上一候选已通过的完整 Release lint，不再重复与此纯 JS 字符串无关的 Android lint 分析。
 
 
@@ -4834,7 +4834,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 ### 1.3.11 发布回执
 
 - Commit `ce33ad6c511ab25594f32200c1a85f4d627fe3c9`，tag `v1.3.11`，GitHub main / README / 版本对象核对一致。
-- Release 412958847：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.3.11，已设 latest；APK 28,969,389 B，SHA256 `764a53080d6bf456b7659cc5b0a0b52413685f7a24805858f396762df1de5f9f`。APK 与 SHA256SUMS 两个资产上传成功，GitHub 摘要与本地一致。
+- Release 412958847：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.3.11，已设 latest；APK 28,969,389 B，SHA256 `764a53080d6bf456b7659cc5b0a0b52413685f7a24805858f396762df1de5f9f`。APK 与 SHA256SUMS 两个资产上传成功，GitHub 摘要与本地一致。
 - 1.3.10 原发布保持不变；沿用证书 `d2115e3cc5880b210a120558aaab03eb30ee5de2952a80f3376dda7e45501146`，覆盖升级条件通过；未启动模拟器。
 
 
@@ -4865,7 +4865,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 ### 1.4.0 发布回执
 
 - Commit `a087bb20366c7d29e67e31c056e2ca22addc06c0`，tag `v1.4.0`；远端 main、README、版本对象一致。
-- Release 413040637：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.0，已成为 latest；APK 28972675 B，SHA256 `06162b3b79267a531c60ae762fa1d3708d53c1f7edd327fbefb21d74ff7eef1a`。APK 与校验文件均上传且 GitHub 摘要吻合。
+- Release 413040637：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.0，已成为 latest；APK 28972675 B，SHA256 `06162b3b79267a531c60ae762fa1d3708d53c1f7edd327fbefb21d74ff7eef1a`。APK 与校验文件均上传且 GitHub 摘要吻合。
 - 沿用 1.3.11 固定签名，覆盖升级条件验证通过；旧 Release 和 tag 保持。66 项相关回归、两源实际阅读链路、CA 换钥/拒绝边界和正式包核验通过；未启动模拟器。
 
 
@@ -4890,7 +4890,7 @@ ONNX Runtime。当前维持本地 OCR 以保证离线可用。
 
 ### 1.4.1 发布回执
 
-Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.1，已成为 latest。源码、README 和版本对象一致，原签名及 1.4.0 覆盖升级条件通过；APK 28974887 B，SHA256 `573c84c58af9060a9a7ef20b3b1bb996a6a8e52c637557b40bfc59cbc3548a25`，两个附件的 GitHub 摘要均吻合，1.4.0 发布保持不变。
+Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.1，已成为 latest。源码、README 和版本对象一致，原签名及 1.4.0 覆盖升级条件通过；APK 28974887 B，SHA256 `573c84c58af9060a9a7ef20b3b1bb996a6a8e52c637557b40bfc59cbc3548a25`，两个附件的 GitHub 摘要均吻合，1.4.0 发布保持不变。
 
 
 ## 72. 第七十八轮执行（2026-10-17：1.4.2 顶部上移与发现分类联动）
@@ -4983,7 +4983,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 - 一个有效编码的字面替换字符并不能证明全书编码损坏；NUL 又会被 Jsoup 吞掉，必须在 HTML 解析前独立拒绝。
 - EPUB 元数据可含目录别名（本次 Wenku 包含括号译名），验收应核对来源资源 ID 与确定的元数据，不把合法别名当成下载了其他作品。
 
-发布回执：代码与标签均指向 `bab7de2733f0759cbe6a77cc51e1ee54d3e67bf9`，GitHub Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.9 已公开并确认为 latest；APK 与 SHA256SUMS 两项附件的服务端摘要均与本地一致。APK 29130128 B，SHA-256 `c9001018846ea5d5fadd595771711413a8ad4159af1ccd312f05de71ecbcf073`；最终 1.4.9 / 232 正式包覆盖安装及冷启动通过。中英文 README、发布说明与仓库校验文件远端逐字节一致。
+发布回执：代码与标签均指向 `bab7de2733f0759cbe6a77cc51e1ee54d3e67bf9`，GitHub Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.9 已公开并确认为 latest；APK 与 SHA256SUMS 两项附件的服务端摘要均与本地一致。APK 29130128 B，SHA-256 `c9001018846ea5d5fadd595771711413a8ad4159af1ccd312f05de71ecbcf073`；最终 1.4.9 / 232 正式包覆盖安装及冷启动通过。中英文 README、发布说明与仓库校验文件远端逐字节一致。
 
 ## 76. 第八十二轮执行（2026-10-19：接入「书阁」xbookcn 成人小说源）
 
@@ -5023,7 +5023,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 - SHA-256 `a1bdd2da1e7b0c8fd6efb76642798b93c606450e8b195d3dc7c424a3356ecfd5`，写入 `releases/SHA256SUMS-v1.4.10.txt`。
 - 新增 `docs/release-1.4.10-2026-10-19.md`；中英文 README 的版本高亮、发布说明链接与直接下载链接同步到 1.4.10；README「中文小说与同人书源」表格加入「书阁」行并补充其无整本文件、无插图/封面、逐章打包与目录比对的说明。
 - 提交 `bce2e7c5`，标签 `v1.4.10` 与回滚点 `rollback-before-1.4.10`（指向 1.4.9 的 `bab7de27`）；远端 `origin/main` 与本地一致，`gh` CLI 不存在，改用 `~/.git-credentials` 中的 token 调 GitHub REST API 建 Release 并上传资产。
-- GitHub Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.10 已公开并确认为 latest，附 `Saki-Reader-v1.4.10.apk`（29,112,092 B）与 `SHA256SUMS.txt`（92 B）。
+- GitHub Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.10 已公开并确认为 latest，附 `Saki-Reader-v1.4.10.apk`（29,112,092 B）与 `SHA256SUMS.txt`（92 B）。
 - 模拟器已关闭（`adb emu kill` 后无 `emulator` 进程、`adb devices` 为空）。
 
 ### 未做
@@ -5067,9 +5067,9 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 78 章最终修复：纸面转换位图后清空记录层；漫画面板改为 Backdrop 直接绘制当前页像素，取消跨树的 LayerBackdrop 引用，避免纸面与玻璃组合的 RenderNode 循环。应用内更新历史同步补齐至 1.4.11。用户要求修复后不再重复整套检验，后续仅做故障路径确认、编译和发布必要的包身份 / 签名校验。
 
-第 78 章发布前定稿：纸面纹理转成独立位图后立即清空 GraphicsLayer 记录，避免保留已回收子 RenderNode；按钮按下才捕获并序列化位图读取。修复后的漫画设置 → 手势 → 原尺寸分区编辑定向设备确认通过。按用户要求不重复完整套件；保留先前 130 项选定 JVM 通过记录。正式 ARM64 包 29149452 B，SHA-256 8e9da6791f274119ec4762e30a753d0fc0066a2b91060ed901acbac377b7d401；签名、递增版本码、ZIP CRC 和 16 KiB 对齐通过。未连接实体手机。发布链接：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.11 （公开状态以 publication.json 为准）。
+第 78 章发布前定稿：纸面纹理转成独立位图后立即清空 GraphicsLayer 记录，避免保留已回收子 RenderNode；按钮按下才捕获并序列化位图读取。修复后的漫画设置 → 手势 → 原尺寸分区编辑定向设备确认通过。按用户要求不重复完整套件；保留先前 130 项选定 JVM 通过记录。正式 ARM64 包 29149452 B，SHA-256 8e9da6791f274119ec4762e30a753d0fc0066a2b91060ed901acbac377b7d401；签名、递增版本码、ZIP CRC 和 16 KiB 对齐通过。未连接实体手机。发布链接：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.11 （公开状态以 publication.json 为准）。
 
-第 78 章发布回执（2026-10-21）：提交 `b3904d92410b17c89fe120083374ed57c0df3413` 已推送 origin/main，标签 v1.4.11；GitHub Release 已公开：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.11。APK 29149452 B，远端资产摘要与本地签名包一致；本地正式包位于 novel-reader/releases/Saki-Reader-v1.4.11.apk。发布回执保存在 artifacts/touch-zones-1.4.11/publication.json。
+第 78 章发布回执（2026-10-21）：提交 `b3904d92410b17c89fe120083374ed57c0df3413` 已推送 origin/main，标签 v1.4.11；GitHub Release 已公开：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.11。APK 29149452 B，远端资产摘要与本地签名包一致；本地正式包位于 novel-reader/releases/Saki-Reader-v1.4.11.apk。发布回执保存在 artifacts/touch-zones-1.4.11/publication.json。
 
 ## 79. 第八十五轮执行（2026-10-21：1.4.12 动效性能与自由卷页热修）
 
@@ -5092,7 +5092,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 79 章构建与验证：最终触控回归 18 项、弹层生命周期 3 项通过；此前网格 / 滑条定向 17 项通过；UI gate 通过，覆盖检查 721 文件遗漏 0，3 个旧文件明确标注已删除。正式 ARM64 包 29157680 B，SHA-256 e384a05c583d8e10b577d96a21979c6f637d72371a5efa8befc0398e168f1414，1.4.12 / 235，包名 / ZIP CRC / 16 KiB 对齐及与 1.4.11 同证书递增版本检查通过。本轮专用模拟器两次未完成启动，设备用例已编译但未执行，无新 GPU 帧率采样，未做实际安装；不重跑全量套件。发布状态以 artifacts/paper-1.4.12/publication.json 为准。
 
-第 79 章发布回执（2026-10-21）：提交 1fb85e0ac24f1263bdeaa25b864855eb5c58884a 已推送 origin/main，标签 v1.4.12；GitHub Release 已公开：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.12。APK 29157680 B，远端 SHA-256 与本地 e384a05c583d8e10b577d96a21979c6f637d72371a5efa8befc0398e168f1414 一致，正式包在 novel-reader/releases/Saki-Reader-v1.4.12.apk。最终触控 18 项通过；通过独立 init 脚本仅向单测编译加入现有 Debug 宿主，未写入 APK；本轮设备启动失败，未完成新设备验收或帧率采样。回执位于 artifacts/paper-1.4.12/publication.json。
+第 79 章发布回执（2026-10-21）：提交 1fb85e0ac24f1263bdeaa25b864855eb5c58884a 已推送 origin/main，标签 v1.4.12；GitHub Release 已公开：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.12。APK 29157680 B，远端 SHA-256 与本地 e384a05c583d8e10b577d96a21979c6f637d72371a5efa8befc0398e168f1414 一致，正式包在 novel-reader/releases/Saki-Reader-v1.4.12.apk。最终触控 18 项通过；通过独立 init 脚本仅向单测编译加入现有 Debug 宿主，未写入 APK；本轮设备启动失败，未完成新设备验收或帧率采样。回执位于 artifacts/paper-1.4.12/publication.json。
 
 
 ## 80. 第八十六轮执行（2026-10-21：1.4.13 抽纸性能与交互打磨）
@@ -5110,7 +5110,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 - API 29+ HardwareRenderer / ImageReader 异步接收，后台像素打包、裁边与阴影；UI 显式负责 RenderNode 记录 / 提交 / 清理，离屏目标空闲释放。混色限定实际纸面覆盖范围，省略零贡献纹理提交，顶点直接写浮点数组。
 - 通用 clickableWithFeedback 把来源锚点放到按压 graphicsLayer 外层；按压缩放与透明度一起进入来源纹理，避免接管时亮度突跳；普通按压外观不变。
 
-- 发布回执（北京时间 2026-11-06）：标签 `v1.5.15`，Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.15，代码 `7e975bd437eb8b53faa032437ea2c74876b8146`；服务端摘要与本地一致，公开 APK 重新下载 HTTP 200，字节数 29342012 与 SHA-256 `3aeeb64267c8e3284523c663de7105cea34fa550d767dcb2a5f212fd4d238014` 匹配。
+- 发布回执（北京时间 2026-11-06）：标签 `v1.5.15`，Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.15，代码 `7e975bd437eb8b53faa032437ea2c74876b8146`；服务端摘要与本地一致，公开 APK 重新下载 HTTP 200，字节数 29342012 与 SHA-256 `3aeeb64267c8e3284523c663de7105cea34fa550d767dcb2a5f212fd4d238014` 匹配。
 
 ### 验证与发布
 
@@ -5133,7 +5133,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 80 章正式包验收：Release 构建成功，1.4.13 / 236，ARM64 单架构，29168760 B；SHA-256 172f74884c2abc16c7c4eec84c5e3e7ad0a0ddedf0fbbb9131e86771a56daf3d。与 1.4.12 同证书且版本码递增，包名、ZIP CRC、16 KiB 对齐检查通过；证书指纹 d2115e3cc5880b210a120558aaab03eb30ee5de2952a80f3376dda7e45501146。未连接实体 ARM64 手机，不能用 Debug 模拟器时序冒充所有 GPU 帧率。README / CHANGELOG / 应用内历史 / 发布说明已同步，发布回执见本章末尾。
 
-第 80 章发布回执：提交 0db0915d76938e99baf379514a1ce0f0e67833d7 已推送 origin/main，标签 v1.4.13；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.13。APK 29168760 B，远端摘要与本地 172f74884c2abc16c7c4eec84c5e3e7ad0a0ddedf0fbbb9131e86771a56daf3d 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.13.apk；工作区已同步本轮 41 项文件并保留无关草稿，记录位于 artifacts/paper-1.4.13/publication.json。
+第 80 章发布回执：提交 0db0915d76938e99baf379514a1ce0f0e67833d7 已推送 origin/main，标签 v1.4.13；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.13。APK 29168760 B，远端摘要与本地 172f74884c2abc16c7c4eec84c5e3e7ad0a0ddedf0fbbb9131e86771a56daf3d 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.13.apk；工作区已同步本轮 41 项文件并保留无关草稿，记录位于 artifacts/paper-1.4.13/publication.json。
 
 
 ## 81. 第八十七轮执行（2026-10-21：1.4.14 快速输入稳定性回退）
@@ -5164,7 +5164,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 - 第 80 章的五项设备用例集中于弹层开合，并未覆盖普通列表快速甩动、连续连点。其通过不能证明 1.4.13 在真实快速操作中稳定；用户反馈已说明这一覆盖缺口。
 - 对实时 Compose 子渲染层进行额外离屏提交、暂时隐藏和资源回收会扩大图层生命周期风险。此次直接移除这条链路；不能再用更复杂的捕获重试解决普通 UI 的稳定性问题。
 
-第 81 章发布回执：提交 cf21a766ec16d1cf565b5ec781b177cc2528d26c 已推送 origin/main，标签 v1.4.14；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.14。APK 29152412 B，远端摘要与本地 6b43715607810e918c9689ec1725c300ffe000cbffeef1dd7afa1f427a16f359 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.14.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.14/publication.json。
+第 81 章发布回执：提交 cf21a766ec16d1cf565b5ec781b177cc2528d26c 已推送 origin/main，标签 v1.4.14；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.14。APK 29152412 B，远端摘要与本地 6b43715607810e918c9689ec1725c300ffe000cbffeef1dd7afa1f427a16f359 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.14.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.14/publication.json。
 
 
 ## 82. 第八十八轮执行（2026-10-21：1.4.15 轻量柔性抽纸、Tab 跳动与角落白光）
@@ -5199,7 +5199,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 82 章兼容性补充：AGSL 不支持按片元动态索引 uniform 数组，也没有 int 的 min/max 重载。逆向表查找生成六层以内的平衡条件树，各叶子只用常量下标；不使用 64 次循环扫描。先通过 Android app_process 直接编译与绑定，再由真实窗口截图验证实际绘制。DrawScope 的 record 成员扩展会临时重定向当前绘图上下文，而显式传 density/layoutDirection 会选中原始 GraphicsLayer 方法；两者不能混用来调用外层 drawContent。
 
-第 82 章发布回执：提交 ff69fcae32c04ed56dc90c555c7cb7dd9b141c79 已推送 origin/main，标签 v1.4.15；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.15。APK 29155592 B，远端摘要与本地 83cfbb8ca767170a11d3d68ba154c0d290ab9847cb44f5e6e0a8c336b5b3f690 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.15.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.15/publication.json。
+第 82 章发布回执：提交 ff69fcae32c04ed56dc90c555c7cb7dd9b141c79 已推送 origin/main，标签 v1.4.15；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.15。APK 29155592 B，远端摘要与本地 83cfbb8ca767170a11d3d68ba154c0d290ab9847cb44f5e6e0a8c336b5b3f690 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.15.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.15/publication.json。
 
 ## 83. 第八十九轮执行（2026-10-21：1.4.16 动效衔接与平稳落定）
 
@@ -5235,7 +5235,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 83 章窗口类型补充：窗口首次组合时 LayoutParams.width 可能仍为 WRAP_CONTENT，即使随后会铺满屏幕；不能靠这个临时值决定是否修正全屏 frame。公共宿主显式传入 fillWindow，完整页面单独 fullPage=true。设备物理坐标断言识别了“整页已修好但底部面板条件分支漏修”的情况。
 
-第 83 章发布回执：提交 05683f0d533e28b6f2be1aab427e16fd37eb5bd2 已推送 origin/main，标签 v1.4.16；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.16。APK 29155684 B，远端摘要与本地 4347e5c95bb7ab1bba47bb978801a246bd3e11cfd89ae5c729ab2d7c1fb94ff7 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.16.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.16/publication.json。
+第 83 章发布回执：提交 05683f0d533e28b6f2be1aab427e16fd37eb5bd2 已推送 origin/main，标签 v1.4.16；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.16。APK 29155684 B，远端摘要与本地 4347e5c95bb7ab1bba47bb978801a246bd3e11cfd89ae5c729ab2d7c1fb94ff7 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.16.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.16/publication.json。
 
 ## 84. 第九十轮执行（2026-10-21：小说发现与全页面纸面转场）
 
@@ -5274,7 +5274,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 84 章正式包：1.4.17 / 240，ARM64，29176268 B，SHA-256 b1c9bff50095b50948393a5380798170f891564cc11990e5d76aab2c79697996；同包名 / 固定证书 / 递增版本码、ZIP CRC 和 16 KiB 对齐均通过，718 个生产输入匹配冻结清单。发布回执随后追加。
 
-第 84 章发布回执：提交 781848cfc3227ba288157a7c3e27fffd1641fb4a 已推送 origin/main，标签 v1.4.17；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.17。APK 29176268 B，远端摘要与本地 b1c9bff50095b50948393a5380798170f891564cc11990e5d76aab2c79697996 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.17.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.17/publication.json。
+第 84 章发布回执：提交 781848cfc3227ba288157a7c3e27fffd1641fb4a 已推送 origin/main，标签 v1.4.17；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.17。APK 29176268 B，远端摘要与本地 b1c9bff50095b50948393a5380798170f891564cc11990e5d76aab2c79697996 一致。正式包在 novel-reader/releases/Saki-Reader-v1.4.17.apk；工作区已同步本轮变更并保留无关草稿，记录位于 artifacts/paper-1.4.17/publication.json。
 
 第 85 章 1.4.18 小说多源发现补全（2026-10-21）
 
@@ -5300,7 +5300,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 85 章正式包：1.4.18 / 241，ARM64，29196124 B，SHA-256 96ce715a2c9d17b4688e19192a7e73a0c332c1ada737d6bb6e11f5297173ac0f；同包名、固定证书（d2115e3c…1146）、递增版本码与 16 KiB 对齐均通过。发布回执随后追加。
 
-第 85 章发布回执：提交 7bd97437d28e9ed5416754204aa20cb957f7ab0b 已推送 origin/main，标签 v1.4.18；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.4.18。APK 29196124 B，远端资产摘要与本地 96ce715a2c9d17b4688e19192a7e73a0c332c1ada737d6bb6e11f5297173ac0f 一致，回查下载 HTTP 200 且大小 / 摘要均匹配。正式包在 novel-reader/releases/Saki-Reader-v1.4.18.apk；工程说明已同步校准基准、当前版本与本章。
+第 85 章发布回执：提交 7bd97437d28e9ed5416754204aa20cb957f7ab0b 已推送 origin/main，标签 v1.4.18；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.4.18。APK 29196124 B，远端资产摘要与本地 96ce715a2c9d17b4688e19192a7e73a0c332c1ada737d6bb6e11f5297173ac0f 一致，回查下载 HTTP 200 且大小 / 摘要均匹配。正式包在 novel-reader/releases/Saki-Reader-v1.4.18.apk；工程说明已同步校准基准、当前版本与本章。
 
 第 86 章 1.5.0 移除内置指南与多选去抽纸（2026-10-21）
 
@@ -5314,7 +5314,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 86 章正式包：1.5.0 / 242，ARM64，29192708 B，SHA-256 96ce5624a3fbfe8267e65ba57af5d377856bfd9eed7c2eec3b1058a1829caab8；同包名、固定证书（d2115e3c…1146）、递增版本码与 16 KiB 对齐均通过。发布回执随后追加。
 
-第 86 章发布回执：提交 84830a75（随后 76a15e5c 追加发行说明）已推送 origin/main，标签 v1.5.0；GitHub Release 公开且为 latest：https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.0。APK 29192708 B，远端资产摘要与本地 96ce5624a3fbfe8267e65ba57af5d377856bfd9eed7c2eec3b1058a1829caab8 一致，回查下载 HTTP 200 且大小 / 摘要匹配。正式包在 novel-reader/releases/Saki-Reader-v1.5.0.apk；仓库已收敛为单一检出。
+第 86 章发布回执：提交 84830a75（随后 76a15e5c 追加发行说明）已推送 origin/main，标签 v1.5.0；GitHub Release 公开且为 latest：https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.0。APK 29192708 B，远端资产摘要与本地 96ce5624a3fbfe8267e65ba57af5d377856bfd9eed7c2eec3b1058a1829caab8 一致，回查下载 HTTP 200 且大小 / 摘要匹配。正式包在 novel-reader/releases/Saki-Reader-v1.5.0.apk；仓库已收敛为单一检出。
 
 
 ## 87. 第九十三轮执行（2026-10-23：平板性能优化，保持 UI）
@@ -5366,7 +5366,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 88 章正式包：1.5.1 / 243，ARM64，29192964 B，SHA-256 58f0c24712dad6056e90ae9c5eee8372c341241ff79db681dae9757cb666eae6。固定证书、与 1.5.0 覆盖升级、ZIP CRC 与 16 KiB 对齐通过；1496 个生产输入匹配冻结清单。正式包 novel-reader/releases/Saki-Reader-v1.5.1.apk，发布回执随后追加。
 
-第 88 章发布回执：main / v1.5.1 指向 4307f0b6fd1edd1276f52e58c1c50dc64b8be54e；GitHub Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.1 已公开且为 latest。APK 29192964 B，公开下载 HTTP 200，摘要 58f0c24712dad6056e90ae9c5eee8372c341241ff79db681dae9757cb666eae6 与本地及服务端 digest 一致。首次 schannel 推送 TLS 失败，恢复 Git 默认 TLS 后原子推送成功，未修改全局网络设置。
+第 88 章发布回执：main / v1.5.1 指向 4307f0b6fd1edd1276f52e58c1c50dc64b8be54e；GitHub Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.1 已公开且为 latest。APK 29192964 B，公开下载 HTTP 200，摘要 58f0c24712dad6056e90ae9c5eee8372c341241ff79db681dae9757cb666eae6 与本地及服务端 digest 一致。首次 schannel 推送 TLS 失败，恢复 Git 默认 TLS 后原子推送成功，未修改全局网络设置。
 
 
 ## 89. 第九十五轮执行（2026-11-05：统一下载中心与持久队列，1.5.12）
@@ -5408,7 +5408,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 89 章最终界面回执：SwiftShader 模拟器宿主 QEMU 再次访问异常退出，Windows Application Error 1000 / 0xc0000005 已核对；未计为应用成功。保留数据冷启动并改用本机 NVIDIA host 渲染，跨书库/发现的同一入口与毛玻璃面板检查 6.755 秒通过，两张最终截图已核查背景压暗、模糊、简短行文及持久完成记录。
 
-第 89 章发布回执：发布代码提交 65d27be136f08e209c36b95e9116722a7db88b77 已推送 origin/main，标签 v1.5.12；GitHub Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.12 已公开并核对为 latest。APK 29306412 B，服务端 digest 与本地 SHA-256 cb20c2e65b35c5e118114be5744d012dc4e64c62dba659a1025adf3fab50af34 一致；公开下载 HTTP 200，重新下载的字节数与摘要同样匹配。README、CHANGELOG、数据库 schema、逐源审计摘要与指导文件随源码提交。最终工作树为同级 novel-reader-unified，原目录已有草稿保留。
+第 89 章发布回执：发布代码提交 65d27be136f08e209c36b95e9116722a7db88b77 已推送 origin/main，标签 v1.5.12；GitHub Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.12 已公开并核对为 latest。APK 29306412 B，服务端 digest 与本地 SHA-256 cb20c2e65b35c5e118114be5744d012dc4e64c62dba659a1025adf3fab50af34 一致；公开下载 HTTP 200，重新下载的字节数与摘要同样匹配。README、CHANGELOG、数据库 schema、逐源审计摘要与指导文件随源码提交。最终工作树为同级 novel-reader-unified，原目录已有草稿保留。
 
 ## 90. 第九十六轮执行（2026-11-05：保持抽纸外观，优化计时、背景过渡与资源，1.5.13）
 
@@ -5434,7 +5434,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 90 章正式包校验：1.5.13 / 255，ARM64，29306016 B，SHA-256 7571f9d87188775f2380ec69bab8b0a0fa5b6f54a135462fcfa211074b243717。沿用现有新签名，与官方 1.5.12 覆盖升级条件、ZIP CRC、16 KiB 对齐通过；735 个生产输入与冻结清单一致。发布回执随后追加。
 
-第 90 章发布回执：发布代码 ed77644b0581dc14765f660e3f97bc24ee397ea9 已推送 origin/main，标签 v1.5.13；GitHub Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.13 已公开并核对 latest。APK 29306016 B，远端 digest 与本地 SHA-256 7571f9d87188775f2380ec69bab8b0a0fa5b6f54a135462fcfa211074b243717 一致；公开下载 HTTP 200，重新下载大小与摘要匹配。README、CHANGELOG、QA 摘要与指导文件随源码提交。工作树为同级 novel-reader-unified，分支 codex/paper-motion-smooth，原目录草稿保留。
+第 90 章发布回执：发布代码 ed77644b0581dc14765f660e3f97bc24ee397ea9 已推送 origin/main，标签 v1.5.13；GitHub Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.13 已公开并核对 latest。APK 29306016 B，远端 digest 与本地 SHA-256 7571f9d87188775f2380ec69bab8b0a0fa5b6f54a135462fcfa211074b243717 一致；公开下载 HTTP 200，重新下载大小与摘要匹配。README、CHANGELOG、QA 摘要与指导文件随源码提交。工作树为同级 novel-reader-unified，分支 codex/paper-motion-smooth，原目录草稿保留。
 
 ## 91. 第九十七轮执行（2026-11-05：统一状态反馈与下载入口，1.5.14）
 
@@ -5463,7 +5463,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 
 第 91 章正式包：1.5.14 / 256，ARM64，29312108 B，SHA-256 912baf6fce761df7c19336597c848a454f34e910527c1659bb3b15235feac684。沿用现有新签名，与官方 1.5.13 的覆盖升级条件、ZIP CRC、16 KiB 对齐均通过；738 个生产输入与冻结清单一致。
 
-第 91 章发布回执（北京时间 2026-11-06）：发布代码 bf678f5ae363e948e9dc4c7e47d7a94c7fff79b0 已推送 origin/main，标签 v1.5.14；GitHub Release https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.14 已公开并核对 latest。APK 29312108 B，服务端 digest 与本地 SHA-256 912baf6fce761df7c19336597c848a454f34e910527c1659bb3b15235feac684 一致；公开下载 HTTP 200，重新下载大小与摘要匹配。README、CHANGELOG、QA 摘要与指导文件已同步。工作树为同级 novel-reader-unified，分支 codex/download-indicator-motion；原目录草稿保留。首次创建与发布阶段的 GitHub 502/500 经重试恢复，没有重复创建或改写旧版。
+第 91 章发布回执（北京时间 2026-11-06）：发布代码 bf678f5ae363e948e9dc4c7e47d7a94c7fff79b0 已推送 origin/main，标签 v1.5.14；GitHub Release https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.14 已公开并核对 latest。APK 29312108 B，服务端 digest 与本地 SHA-256 912baf6fce761df7c19336597c848a454f34e910527c1659bb3b15235feac684 一致；公开下载 HTTP 200，重新下载大小与摘要匹配。README、CHANGELOG、QA 摘要与指导文件已同步。工作树为同级 novel-reader-unified，分支 codex/download-indicator-motion；原目录草稿保留。首次创建与发布阶段的 GitHub 502/500 经重试恢复，没有重复创建或改写旧版。
 ## 92. 第九十八轮执行（2026-11-06：新增爱丽丝书屋书源，多线路切换）
 
 ### 已落地
@@ -5557,9 +5557,9 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 - 回归新增：`ImageBlockSplitTest.smallImageKeepsItsNaturalWidthInsteadOfFillingTheColumn`、`NovelInlineImageRenderTest.inlineImageDecodesTheNewPathWhenTheSlotIsRebound`（旧代码下失败，修复后通过）、`ReleaseCompatibilityTest.keyedProducerDropsThePreviousValueWhenItsKeyChanges`；`PaginationImageHeightTest` 改为传实际 density。
 - 验证矩阵：极简 + 覆盖（极简分支）在 fixture 与真机上逐页正确；均衡 + 仿真/覆盖/平移/渐变、滚动模式各连续 4 张插图全部正确；真机第 5–7 章彩页与第 24–29 章 6 张连续黑白插图逐页核对通过。
 - 版本提升为 **1.5.16 / 258**；`README.md`、`README_EN.md`、`CHANGELOG.md`、`docs/release-1.5.16-2026-11-07.md` 同步。
-- 发布回执（北京时间 2026-11-07）：代码提交 `4887f316` 已推送 `origin/main`（`66513439..4887f316`，快进），标签 `v1.5.16`；GitHub Release <https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.5.16> 已公开，资产 `Saki-Reader-v1.5.16.apk` 29340392 B，SHA-256 `1c0651f631d97dc4de30b0d720165376a99bcba20a25ab51aab590d071d084c7`，服务端 digest 与公开下载复核一致。
+- 发布回执（北京时间 2026-11-07）：代码提交 `4887f316` 已推送 `origin/main`（`66513439..4887f316`，快进），标签 `v1.5.16`；GitHub Release <https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.5.16> 已公开，资产 `Saki-Reader-v1.5.16.apk` 29340392 B，SHA-256 `1c0651f631d97dc4de30b0d720165376a99bcba20a25ab51aab590d071d084c7`，服务端 digest 与公开下载复核一致。
 - 正式包用 `tools/build-secure-release.ps1` + 私有 `.p12`/DPAPI 密码构建，证书 `3ee5fb40…0794` 与 `signing/release-cert.sha256` 一致；`tools/verify-apk-upgrade.py` 对 v1.5.14、v1.5.15 均为「满足覆盖升级条件」；模拟器 1.5.14 → 1.5.16 覆盖安装成功，真机文件《无职转生 01》第 24、26 章连续插图各自正确。
-- issue #6 已回复（<https://github.com/YOUR_GITHUB/Saki-Reader/issues/6#issuecomment-6707139180>）。
+- issue #6 已回复（<https://github.com/ZERO-Kimblin/Saki-Reader/issues/6#issuecomment-6707139180>）。
 
 ### 未做
 
@@ -5637,7 +5637,7 @@ Commit `8d6e3847b1a8fd53df9adbee0ded4f89701bdc4e`；Release 413307957：https://
 ### 发布回执
 
 - 代码提交 `afd2d3b1` 已推送 `origin/main`（`c726eea7..afd2d3b1`，快进），标签 `v1.6.6` 已推送（指向 `afd2d3b1`）。
-- GitHub Release <https://github.com/YOUR_GITHUB/Saki-Reader/releases/tag/v1.6.6> 已公开、为 latest，资产 `Saki-Reader-v1.6.6.apk`（31,428,070 B）与 `SHA256SUMS.txt`（91 B）；从公网下载 APK 校验 SHA-256 与本地一致。
+- GitHub Release <https://github.com/ZERO-Kimblin/Saki-Reader/releases/tag/v1.6.6> 已公开、为 latest，资产 `Saki-Reader-v1.6.6.apk`（31,428,070 B）与 `SHA256SUMS.txt`（91 B）；从公网下载 APK 校验 SHA-256 与本地一致。
 - 推送坑：会话环境注入的 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:64236` 会让 `git push` 报 TLS `unexpected eof`；`env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy git push ...` 清除代理后恢复正常（curl 直连 github.com 200）。
 
 ### 未做

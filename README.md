@@ -6,7 +6,7 @@
 
 Android 小说、漫画与电子书阅读器。在线找书，离线续读，也能整理自己的藏书。
 
-**[下载 APK](https://github.com/YOUR_GITHUB/Saki-Reader/releases/latest)** · [English](README_EN.md)
+**[下载 APK](https://github.com/ZERO-Kimblin/Saki-Reader/releases/latest)** · [English](README_EN.md)
 
 Android 7.0+ · ARM64
 
@@ -44,7 +44,7 @@ Android 7.0+ · ARM64
 
 ## 安装与上手
 
-1. 在 [GitHub Releases](https://github.com/YOUR_GITHUB/Saki-Reader/releases/latest) 下载 ARM64 APK，按系统提示安装。
+1. 在 [GitHub Releases](https://github.com/ZERO-Kimblin/Saki-Reader/releases/latest) 下载 ARM64 APK，按系统提示安装。
 2. 打开「书架 → 导入新书」选择本地文件，或从「书库」选择小说、漫画或聚合搜索。可到「设置 → 书源管理」启用需要的来源。
 3. 在「书架」顶部切换「本地收藏 / 云端收藏夹」，登录禁漫天堂或拷贝漫画账号后点刷新即可同步账号收藏。
 4. 在「设置 → 看板娘图源」可一键切换紫发魔女看板娘或选择其他图源。
@@ -74,6 +74,6 @@ Android 7.0+ · ARM64
 
 ## 反馈与许可
 
-欢迎通过 [GitHub Issues](https://github.com/YOUR_GITHUB/Saki-Reader/issues) 反馈问题或提出建议。
+欢迎通过 [GitHub Issues](https://github.com/ZERO-Kimblin/Saki-Reader/issues) 反馈问题或提出建议。
 
 原创源代码采用 [MIT 许可](LICENSE)。第三方内容和组件依各自许可使用，漫画云收藏协议参考了 Breeze 开源插件设计，Pixiv 书源登录与发现流程参考了 [pixez-flutter](https://github.com/Notsfsssf/pixez-flutter)，阅读界面交互参考了 [Wenku8 Flutter](https://github.com/mikufoxxx/Wenku8_Flutter)，感谢原作者与贡献者。
