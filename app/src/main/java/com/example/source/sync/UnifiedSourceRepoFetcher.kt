@@ -1,0 +1,218 @@
+package com.example.source.sync
+
+import com.example.BuildConfig
+import com.example.source.SharedHttpTransport
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import okhttp3.Authenticator
+import okhttp3.Call
+import okhttp3.CookieJar
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+internal data class FetchedUnifiedRepo(
+    val manifestBytes: ByteArray,
+    val manifest: UnifiedSourceRepoManifest,
+    val scriptsBySha: Map<String, ByteArray>,
+    val directRoutesBytes: ByteArray? = null,
+)
+
+/**
+ * Fetches `v6/manifest.json` and referenced JS blobs across GitHub & jsDelivr mirrors
+ * with strict size bounds and SHA-256 verification.
+ */
+internal class UnifiedSourceRepoFetcher(
+    private val client: Call.Factory = defaultClient(),
+    private val customManifestUrl: () -> String? = { null },
+) {
+    fun fetch(
+        installed: VerifiedUnifiedRepo? = null,
+        cachedDirectRoutesProvider: (sha256: String, expectedSize: Int) -> ByteArray? = { _, _ -> null },
+        cachedBlobProvider: (sha256: String, expectedSize: Int) -> ByteArray?,
+    ): FetchedUnifiedRepo {
+        val custom = customManifestUrl()?.trim().orEmpty().takeIf {
+            it.startsWith("https://") || it.startsWith("http://")
+        }
+        val baseCandidates = buildBaseCandidates(custom)
+        var lastFailure: SourceCatalogSyncFailure = SourceCatalogSyncFailure.Unavailable
+        val failedManifestDigests = HashSet<String>()
+        for (manifestBase in baseCandidates) {
+            var manifestDigest: String? = null
+            try {
+                val url = "$manifestBase/manifest.json"
+                val manifestBytes = getBytes(url, UnifiedSourceRepoCodec.MAX_MANIFEST_BYTES)
+                manifestDigest = UnifiedSourceRepoCodec.sha256Hex(manifestBytes)
+                if (manifestDigest in failedManifestDigests) {
+                    continue
+                }
+                val manifest = UnifiedSourceRepoCodec.decode(manifestBytes)
+                if (custom == null && installed != null &&
+                    (manifest.revision < installed.manifest.revision ||
+                        (manifest.revision == installed.manifest.revision && manifestDigest != installed.manifestDigest))
+                ) continue
+                if (custom == null && installed?.manifest?.directRoutes != null && manifest.directRoutes != null &&
+                    manifest.directRoutes.revision < installed.manifest.directRoutes.revision
+                ) continue
+                val orderedBases = listOf(manifestBase) + baseCandidates.filterNot { it == manifestBase }
+                val scripts = HashMap<String, ByteArray>()
+                for (entry in manifest.sources) {
+                    if (entry.runtime != UnifiedSourceRuntime.JS || entry.status == UnifiedSourceStatus.REMOVED) continue
+                    val sha = entry.sha256 ?: throw SourceCatalogSyncException(SourceCatalogSyncFailure.InvalidCatalog)
+                    if (scripts.containsKey(sha)) continue
+                    val cached = cachedBlobProvider(sha, entry.size)
+                    if (cached != null) {
+                        scripts[sha] = cached
+                        continue
+                    }
+                    val relPath = entry.scriptPath ?: throw SourceCatalogSyncException(SourceCatalogSyncFailure.InvalidCatalog)
+                    scripts[sha] = fetchVerifiedScript(orderedBases, relPath, sha, entry.size)
+                }
+                val directRoutesBytes = manifest.directRoutes?.let { ref ->
+                    val cached = cachedDirectRoutesProvider(ref.sha256, ref.size)
+                    if (cached != null && UnifiedSourceRepoCodec.isValidDirectRoutes(cached, ref) != null) {
+                        cached
+                    } else {
+                        fetchVerifiedDirectRoutes(orderedBases, ref)
+                    }
+                }
+                return FetchedUnifiedRepo(manifestBytes, manifest, scripts, directRoutesBytes)
+            } catch (e: SourceCatalogSyncException) {
+                if (manifestDigest != null && e.failure == SourceCatalogSyncFailure.InvalidCatalog) {
+                    failedManifestDigests += manifestDigest
+                }
+                lastFailure = e.failure
+            }
+        }
+        throw SourceCatalogSyncException(lastFailure)
+    }
+
+    private fun buildBaseCandidates(customManifest: String?): List<String> {
+        val custom = customManifest?.removeSuffix("/manifest.json")?.trimEnd('/')
+        return if (custom != null) {
+            listOf(custom) + MIRROR_BASES
+        } else {
+            MIRROR_BASES
+        }.distinct()
+    }
+
+    private fun fetchVerifiedScript(
+        baseCandidates: List<String>,
+        relativePath: String,
+        expectedSha256: String,
+        expectedSize: Int,
+    ): ByteArray {
+        val cleanRel = relativePath.trimStart('/')
+        var lastFailure: SourceCatalogSyncFailure = SourceCatalogSyncFailure.Unavailable
+        for (base in baseCandidates) {
+            val url = "$base/$cleanRel"
+            try {
+                val bytes = getBytes(url, UnifiedSourceRepoCodec.MAX_SCRIPT_BYTES)
+                if (!UnifiedSourceRepoCodec.isValidScript(bytes, expectedSha256, expectedSize)) {
+                    lastFailure = SourceCatalogSyncFailure.InvalidCatalog
+                    continue
+                }
+                return bytes
+            } catch (e: SourceCatalogSyncException) {
+                lastFailure = e.failure
+            }
+        }
+        throw SourceCatalogSyncException(lastFailure)
+    }
+
+    private fun fetchVerifiedDirectRoutes(
+        baseCandidates: List<String>,
+        ref: UnifiedDirectRoutesRef,
+    ): ByteArray {
+        val cleanRel = ref.path.trimStart('/')
+        var lastFailure: SourceCatalogSyncFailure = SourceCatalogSyncFailure.Unavailable
+        for (base in baseCandidates) {
+            val url = "$base/$cleanRel"
+            try {
+                val bytes = getBytes(url, com.example.source.network.DirectRouteCodec.MAX_BYTES)
+                if (UnifiedSourceRepoCodec.isValidDirectRoutes(bytes, ref) == null) {
+                    lastFailure = SourceCatalogSyncFailure.InvalidCatalog
+                    continue
+                }
+                return bytes
+            } catch (e: SourceCatalogSyncException) {
+                lastFailure = e.failure
+            }
+        }
+        throw SourceCatalogSyncException(lastFailure)
+    }
+
+    private fun getBytes(url: String, maxBytes: Int): ByteArray {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "SakiReader/${BuildConfig.VERSION_NAME}")
+            .header("Accept", "application/json, application/javascript, text/plain")
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
+        try {
+            client.newCall(request).execute().use { response ->
+                if (response.code != 200) {
+                    throw SourceCatalogSyncException(SourceCatalogSyncFailure.Unavailable)
+                }
+                val body = response.body ?: throw SourceCatalogSyncException(SourceCatalogSyncFailure.Unavailable)
+                if (body.contentLength() > maxBytes) {
+                    throw SourceCatalogSyncException(SourceCatalogSyncFailure.InvalidCatalog)
+                }
+                return body.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read == -1) break
+                        total += read
+                        if (total > maxBytes) {
+                            throw SourceCatalogSyncException(SourceCatalogSyncFailure.InvalidCatalog)
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                }
+            }
+        } catch (e: SourceCatalogSyncException) {
+            throw e
+        } catch (e: InterruptedIOException) {
+            val failure = if (e is SocketTimeoutException) SourceCatalogSyncFailure.Timeout
+            else SourceCatalogSyncFailure.Offline
+            throw SourceCatalogSyncException(failure)
+        } catch (e: UnknownHostException) {
+            throw SourceCatalogSyncException(SourceCatalogSyncFailure.Offline)
+        } catch (e: IOException) {
+            val failure = if (e.cause is SocketTimeoutException) SourceCatalogSyncFailure.Timeout
+            else SourceCatalogSyncFailure.Offline
+            throw SourceCatalogSyncException(failure)
+        }
+    }
+
+    companion object {
+        val MIRROR_BASES = listOf(
+            "https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/refs/heads/main/v6",
+            "https://YOUR_GITHUB.github.io/Saki-Reader-Sources/v6",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6",
+            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/YOUR_GITHUB/Saki-Reader-Sources/main/v6",
+            "https://jsd.onmicrosoft.cn/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
+            "https://testingcf.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
+            "https://fastly.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
+            "https://gcore.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
+            "https://cdn.jsdelivr.net/gh/YOUR_GITHUB/Saki-Reader-Sources@main/v6",
+        )
+
+        private fun defaultClient(): OkHttpClient = SharedHttpTransport.builder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .authenticator(Authenticator.NONE)
+            .proxyAuthenticator(Authenticator.NONE)
+            .followRedirects(true)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+}

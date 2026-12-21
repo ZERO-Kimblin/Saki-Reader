@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Width caps, not breakpoints. Use WindowPosture for orientation and height. -->
+<resources>
+    <dimen name="adaptive_dialog_max_width">480dp</dimen>
+    <dimen name="adaptive_sheet_max_width">600dp</dimen>
+    <dimen name="adaptive_sheet_max_width_landscape">840dp</dimen>
+    <dimen name="adaptive_page_max_width">1120dp</dimen>
+</resources>

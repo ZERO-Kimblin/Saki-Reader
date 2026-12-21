@@ -1,0 +1,139 @@
+package com.example.ui.mascot
+
+import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Saki Reader：看板娘图源。
+ * 默认使用内置紫发魔女（即图 2 的紫色看板娘）素材，可在设置页一键切换；
+ * 也可切换为开源二次元图源（SFW），失败自动回退本地素材。
+ */
+enum class MascotImageSource(val id: String, val title: String, val subtitle: String) {
+    DEFAULT("default", "紫发魔女（本地默认）", "图 2 同款紫色看板娘 · 离线可用"),
+    WAIFU_PICS("waifu", "waifu.pics（开源）", "随机二次元插画 · SFW"),
+    NEKOS_BEST("nekos", "nekos.best（开源）", "随机二次元插画 · SFW");
+
+    companion object {
+        fun of(id: String?): MascotImageSource = entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+object MascotSourceStore {
+    private const val PREFS = "saki_mascot_source"
+    private const val KEY = "source"
+    private var loaded = false
+    private val _source = mutableStateOf("default")
+    val source: State<String> get() = _source
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        loaded = true
+        _source.value = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "default") ?: "default"
+    }
+
+    fun set(context: Context, id: String) {
+        ensureLoaded(context)
+        _source.value = id
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, id).apply()
+    }
+}
+
+/** 从开源图源随机取一张插画 URL；失败返回 null。 */
+private suspend fun fetchRandomArtUrl(source: MascotImageSource): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val api: String
+        when (source) {
+            MascotImageSource.WAIFU_PICS -> api = "https://api.waifu.pics/sfw/waifu"
+            MascotImageSource.NEKOS_BEST -> api = "https://nekos.best/api/v2/neko"
+            else -> return@runCatching null
+        }
+        val conn = (URL(api).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "SakiReader/1.0")
+        }
+        try {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val url = when (source) {
+                MascotImageSource.WAIFU_PICS -> JSONObject(body).optString("url")
+                MascotImageSource.NEKOS_BEST ->
+                    JSONObject(body).optJSONArray("results")?.optJSONObject(0)?.optString("url").orEmpty()
+                else -> ""
+            }
+            url.takeIf { it.startsWith("http") }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+}
+
+/**
+ * 看板娘图片：默认本地 drawable；若在设置中选了远程图源，则异步拉取随机图。
+ * 拉取失败或加载失败都自动回退到本地素材，保证离线可用。
+ */
+@Composable
+internal fun MascotImage(
+    mascotResId: Int,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    val context = LocalContext.current
+    MascotSourceStore.ensureLoaded(context)
+    val sourceId by MascotSourceStore.source
+    val source = MascotImageSource.of(sourceId)
+
+    if (source == MascotImageSource.DEFAULT) {
+        Image(
+            painter = painterResource(mascotResId),
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
+        return
+    }
+
+    var url by remember(source) { mutableStateOf<String?>(null) }
+    var failed by remember(source) { mutableStateOf(false) }
+    LaunchedEffect(source) {
+        url = null
+        failed = false
+        val fetched = fetchRandomArtUrl(source)
+        if (fetched == null) failed = true else url = fetched
+    }
+
+    val current = url
+    if (current.isNullOrBlank() || failed) {
+        Image(
+            painter = painterResource(mascotResId),
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
+    } else {
+        AsyncImage(
+            model = current,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+            onError = { failed = true },
+        )
+    }
+}

@@ -1,0 +1,195 @@
+/**
+ * NoyAcg（noymanga.com）书源 —— 协议移植自 Breeze-plugin-NoyAcg（deretame）。
+ * 注意：站点强制要求登录（Cookie 会话）；图片域名强制 UA: NoyAcg/3.0。
+ * 需在书源管理中使用账号登录后使用。
+ */
+class NoyAcg extends ComicSource {
+    name = "NoyAcg";
+    key = "noyacg";
+    version = "1.0.0";
+    minAppVersion = "1.6.0";
+    url = "https://noymanga.com";
+
+    _domains = [
+        { api: "https://api.noymanga.com", img: "https://img.noymanga.com" },
+        { api: "https://api.noyteam.online", img: "https://img.noyteam.online" },
+        { api: "https://api.noy.asia", img: "https://img.noy.asia" }
+    ];
+    _d = 0;
+
+    domain() { return this._domains[this._d % this._domains.length]; }
+
+    headers(extra) {
+        const h = {
+            "User-Agent": "NoyAcg/3.0",
+            "Accept": "application/json, text/plain, */*",
+            "allow-adult": "both"
+        };
+        if (extra) Object.keys(extra).forEach(k => h[k] = extra[k]);
+        return h;
+    }
+
+    async call(method, path, formBody) {
+        let lastErr = null;
+        for (let i = 0; i < this._domains.length; i++) {
+            const d = this._domains[(this._d + i) % this._domains.length];
+            try {
+                let res;
+                if (method === "POST") {
+                    res = await Network.post(d.api + path,
+                        this.headers({ "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }),
+                        formBody || "");
+                } else {
+                    res = await Network.get(d.api + path, this.headers());
+                }
+                if (res.status < 200 || res.status >= 300) throw new Error("NoyAcg 请求失败（HTTP " + res.status + "）");
+                let json;
+                try { json = JSON.parse(res.body || "{}"); } catch (e) { throw new Error("NoyAcg 返回数据异常"); }
+                if (json.status === "login") throw new Error("该源需要登录：请在书源管理中登录 NoyAcg 账号");
+                if (json.status && json.status !== "ok") throw new Error(String(json.message || "NoyAcg 请求失败"));
+                this._d = (this._d + i) % this._domains.length;
+                return json;
+            } catch (e) {
+                lastErr = e;
+                if (String(e && e.message || "").indexOf("需要登录") >= 0) throw e;
+            }
+        }
+        throw lastErr || new Error("NoyAcg 请求失败");
+    }
+
+    form(obj) {
+        return Object.keys(obj).map(k => encodeURIComponent(k) + "=" + encodeURIComponent(String(obj[k]))).join("&");
+    }
+
+    async fetchDetailRaw(id) {
+        const d = this.domain();
+        const json = await this.call("GET", "/api/v4/book/" + encodeURIComponent(id));
+        return { json: json, baseImg: d.img };
+    }
+
+    card(item, baseImg) {
+        const id = String(item.id == null ? "" : item.id).trim();
+        const title = String(item.name || "").trim() || ("漫画 " + id);
+        const author = String(item.author || "").trim();
+        const status = item.status === 0 ? "短篇" : "连载中";
+        const tags = Array.isArray(item.tags) ? item.tags : [];
+        return new Comic({
+            id: id,
+            title: title,
+            cover: id ? baseImg + "/" + id + "/m1.webp" : "",
+            tags: tags,
+            description: [author, status].filter(Boolean).join(" · ")
+        });
+    }
+
+    search = {
+        load: async (keyword, options, page) => {
+            keyword = String(keyword || "").trim();
+            page = Math.max(1, Number(page) || 1);
+            const d = this.domain();
+            const body = this.form({ value: keyword, mode: "0", sort: "0", type: "book", finished: "0", page: page });
+            const json = await this.call("POST", "/api/v4/search/fetch", body);
+            const list = Array.isArray(json.data) ? json.data : [];
+            const total = Number(json.count || list.length);
+            const comics = list.map(it => this.card(it, d.img)).filter(c => c.id);
+            return { comics: comics, maxPage: Math.max(1, Math.ceil(total / 20)) };
+        }
+    };
+
+    comic = {
+        loadInfo: async book => {
+            const id = String(book || "").trim();
+            const r = await this.fetchDetailRaw(id);
+            const json = r.json;
+            const info = (json.book && json.book.info) ? json.book.info : {};
+            const title = String(info.Bookname || "").trim() || ("漫画 #" + id);
+            const cover = id ? r.baseImg + "/" + id + "/m1.webp" : "";
+            const author = String(info.Author || "").trim();
+            const status = info.Status === 0 ? "短篇" : "连载中";
+            const cats = (json.chapters && Array.isArray(json.chapters.categories)) ? json.chapters.categories : [];
+            const dataMap = (json.chapters && json.chapters.data) ? json.chapters.data : {};
+            const chapters = {};
+            for (let ci = 0; ci < cats.length; ci++) {
+                const cat = cats[ci] || {};
+                const catId = String(cat.id == null ? "" : cat.id);
+                const catName = String(cat.name || "").trim();
+                const list = Array.isArray(dataMap[catId]) ? dataMap[catId] : [];
+                for (let i = 0; i < list.length; i++) {
+                    const ch = list[i] || {};
+                    const cid = String(ch.id == null ? "" : ch.id).trim();
+                    if (!cid) continue;
+                    const cname = String(ch.name || ("第" + (i + 1) + "话")).trim();
+                    chapters[cid] = catName ? (catName + "—" + cname) : cname;
+                }
+            }
+            if (!Object.keys(chapters).length) {
+                chapters["noChapterInfo"] = "第一章";
+            }
+            const tagObj = {};
+            const otag = String(info.Otag || "").split(/\s+/).filter(Boolean);
+            const ptag = String(info.Ptag || "").split(/\s+/).filter(Boolean);
+            tagObj["作者"] = author ? [author] : [];
+            if (ptag.length) tagObj["标签"] = ptag;
+            if (otag.length) tagObj["分类"] = otag;
+            return new ComicDetails({
+                title: title,
+                subtitle: author,
+                cover: cover,
+                description: String(info.Description || ""),
+                tags: tagObj,
+                chapters: chapters,
+                url: "https://noymanga.com/book/" + id
+            });
+        },
+        loadEp: async (book, chapterId) => {
+            const id = String(book || "").trim();
+            let cid = String(chapterId || "").trim();
+            if (!id || !cid) throw new Error("章节参数无效");
+            const r = await this.fetchDetailRaw(id);
+            const json = r.json;
+            const info = (json.book && json.book.info) ? json.book.info : {};
+            let pageCount = 0;
+            if (cid === "noChapterInfo") {
+                pageCount = Number(info.Len || 1);
+            } else {
+                const dataMap = (json.chapters && json.chapters.data) ? json.chapters.data : {};
+                const keys = Object.keys(dataMap);
+                for (let i = 0; i < keys.length && !pageCount; i++) {
+                    const list = Array.isArray(dataMap[keys[i]]) ? dataMap[keys[i]] : [];
+                    for (let j = 0; j < list.length; j++) {
+                        if (String(list[j].id) === cid) { pageCount = Number(list[j].count || 0); break; }
+                    }
+                }
+                if (!pageCount) pageCount = Number(info.Len || 0);
+            }
+            if (!pageCount || pageCount < 1) throw new Error("章节页数未知，无法加载");
+            const seg = cid === "noChapterInfo" ? "" : ("/" + cid);
+            const images = [];
+            for (let p = 1; p <= pageCount; p++) {
+                images.push(r.baseImg + "/" + id + seg + "/" + p + ".webp");
+            }
+            return { images: images };
+        },
+        onImageLoad: () => ({ headers: { "User-Agent": "NoyAcg/3.0" } }),
+        onThumbnailLoad: () => ({ headers: { "User-Agent": "NoyAcg/3.0" } })
+    };
+
+    account = {
+        login: async (account, pwd) => {
+            const body = this.form({ user: account, pass: pwd });
+            const d = this.domain();
+            const res = await Network.post(d.api + "/api/login",
+                this.headers({ "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }), body);
+            if (res.status < 200 || res.status >= 300) throw new Error("NoyAcg 登录失败（HTTP " + res.status + "）");
+            let json = {};
+            try { json = JSON.parse(res.body || "{}"); } catch (e) {}
+            if (json.status !== "ok") throw new Error(String(json.message || "NoyAcg 登录失败"));
+            this.saveData("account", String(account || ""));
+            return "ok";
+        },
+        logout: async () => {
+            this.deleteData("account");
+            return "ok";
+        }
+    };
+}
