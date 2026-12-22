@@ -248,14 +248,16 @@ class UnifiedSourceRepoTest {
             4,
             """{"id":"fn","name":"FN","kind":"novel","runtime":"js","status":"active","script":"sources/fn/script.js","sha256":"${sha256(script)}","size":${scriptBytes.size}}""",
         )
+        val bases = UnifiedSourceRepoFetcher.MIRROR_BASES
+        val staleManifestUrls = bases.take(2).map { "$it/manifest.json" }.toSet()
+        val freshManifestUrl = "${bases[2]}/manifest.json"
         val calls = mutableListOf<String>()
         val client = Call.Factory { req: Request ->
             val u = req.url.toString()
             calls += u
             val reply: Pair<Int, ByteArray> = when {
-                u == "https://ZERO-Kimblin.github.io/Saki-Reader-Sources/v6/manifest.json" -> 200 to staleManifest
-                u == "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json" -> 200 to staleManifest
-                u == "https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json" -> 200 to freshManifest
+                u in staleManifestUrls -> 200 to staleManifest
+                u == freshManifestUrl -> 200 to freshManifest
                 u.endsWith("/sources/fn/script.js") -> 200 to scriptBytes
                 else -> 404 to ByteArray(0)
             }
@@ -274,13 +276,13 @@ class UnifiedSourceRepoTest {
         }
         val fetched = UnifiedSourceRepoFetcher(client).fetch { _, _ -> null }
         assertEquals(4, fetched.manifest.revision)
-        // First stale manifest triggered script verification once per mirror (9), then second identical stale digest skipped script fetches entirely (still 9, not 18)
-        val hkManifestIdx = calls.indexOf("https://hk.gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/v6/manifest.json")
-        assertTrue(hkManifestIdx > 0)
-        val callsBeforeFreshManifest = calls.subList(0, hkManifestIdx)
+        // First stale manifest triggered script verification once per mirror, then second identical stale digest skipped script fetches entirely.
+        val freshManifestIdx = calls.indexOf(freshManifestUrl)
+        assertTrue(freshManifestIdx > 0)
+        val callsBeforeFreshManifest = calls.subList(0, freshManifestIdx)
         assertEquals(UnifiedSourceRepoFetcher.MIRROR_BASES.size, callsBeforeFreshManifest.count { it.endsWith("/sources/fn/script.js") })
         assertEquals(
-            UnifiedSourceRepoFetcher.MIRROR_BASES.take(3).map { "$it/manifest.json" },
+            UnifiedSourceRepoFetcher.MIRROR_BASES.take(2).map { "$it/manifest.json" },
             callsBeforeFreshManifest.filter { it.endsWith("/manifest.json") },
         )
     }

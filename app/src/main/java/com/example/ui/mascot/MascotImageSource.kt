@@ -10,9 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.example.R
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,13 +31,32 @@ import java.net.URL
  */
 enum class MascotImageSource(val id: String, val title: String, val subtitle: String) {
     DEFAULT("default", "紫发魔女（本地默认）", "图 2 同款紫色看板娘 · 离线可用"),
+    VARIANT("variant", "内置人物看板娘", "透明立绘 · 无背景方框 · 离线可用"),
     WAIFU_PICS("waifu", "waifu.pics（开源）", "随机二次元插画 · SFW"),
     NEKOS_BEST("nekos", "nekos.best（开源）", "随机二次元插画 · SFW"),
     CUSTOM("custom", "自选看板娘", "从开源图库中挑选的看板娘");
 
     companion object {
-        fun of(id: String?): MascotImageSource = entries.firstOrNull { it.id == id } ?: DEFAULT
+        fun of(id: String?): MascotImageSource = when {
+            id != null && id.startsWith(VARIANT_PREFIX) -> VARIANT
+            else -> entries.firstOrNull { it.id == id } ?: DEFAULT
+        }
     }
+}
+
+/** 内置人物立绘（透明底 Q 版人物，统一风格、不含方块背景）。 */
+data class MascotVariant(val id: String, val title: String, @androidx.annotation.DrawableRes val resId: Int)
+
+const val VARIANT_PREFIX = "variant:"
+
+object MascotVariants {
+    val all: List<MascotVariant> = listOf(
+        MascotVariant(VARIANT_PREFIX + "sakura", "樱粉魔女", R.drawable.mascot_variant_sakura),
+        MascotVariant(VARIANT_PREFIX + "ocean", "星蓝魔女", R.drawable.mascot_variant_ocean),
+        MascotVariant(VARIANT_PREFIX + "mint", "薄荷魔女", R.drawable.mascot_variant_mint),
+        MascotVariant(VARIANT_PREFIX + "amber", "暖金魔女", R.drawable.mascot_variant_amber),
+    )
+    fun resFor(id: String?): Int? = all.firstOrNull { it.id == id }?.resId
 }
 
 object MascotSourceStore {
@@ -126,6 +149,15 @@ internal fun MascotImage(
     val source = MascotImageSource.of(sourceId)
     val customUrl by MascotSourceStore.customUrl
 
+    if (source == MascotImageSource.VARIANT) {
+        val resId = MascotVariants.resFor(sourceId) ?: mascotResId
+        Image(
+            painter = painterResource(resId),
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
+        return
+    }
     if (source == MascotImageSource.DEFAULT) {
         Image(
             painter = painterResource(mascotResId),
@@ -143,7 +175,7 @@ internal fun MascotImage(
                     model = url,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Fit,
-                    modifier = modifier,
+                    modifier = modifier.clip(RoundedCornerShape(20.dp)),
                     onError = { failed = true },
                 )
                 return

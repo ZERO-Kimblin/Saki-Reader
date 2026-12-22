@@ -27,10 +27,10 @@ internal object PaperCrystal {
     val WarmShadow = Color(0xFF2A2418)
     val WarmWhite = Color(0xFFFFFAEF)
     val Cinema = Color(0xFF0B0B0D)
-    val Small = SquircleShape(CornerSize(10.dp))
-    val Panel = SquircleShape(CornerSize(16.dp))
-    val Floating = SquircleShape(CornerSize(28.dp))
-    val Pill = SquircleShape(CornerSize(50))
+    val Small = SquircleShape(CornerSize(8.dp))
+    val Panel = SquircleShape(CornerSize(12.dp))
+    val Floating = SquircleShape(CornerSize(16.dp))
+    val Pill = SquircleShape(CornerSize(12.dp))
     val Sheet = Floating.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
     val BookShape = AbsoluteRoundedCornerShape(
         topLeft = 2.dp, topRight = 6.dp, bottomRight = 6.dp, bottomLeft = 2.dp

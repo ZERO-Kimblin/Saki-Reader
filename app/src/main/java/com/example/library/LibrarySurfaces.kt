@@ -56,9 +56,10 @@ fun LibraryWelcomeScreen(
     // The host owns the wallpaper. Only controls have a glass substrate.
     WenkuLoadedContentSequence(modifier = Modifier.fillMaxSize()) {
         @Composable fun intro() {
-            Image(
-                painterResource(MascotSpriteSheet.idleDrawable), contentDescription = "Roxy",
-                modifier = Modifier.wenkuReveal(0).size(120.dp)
+            com.example.ui.mascot.MascotImage(
+                mascotResId = MascotSpriteSheet.idleDrawable,
+                contentDescription = "Roxy",
+                modifier = Modifier.wenkuReveal(0).size(120.dp),
             )
             Spacer(Modifier.height(16.dp))
             Text(tr("欢迎使用书库"), modifier = Modifier.wenkuReveal(1),

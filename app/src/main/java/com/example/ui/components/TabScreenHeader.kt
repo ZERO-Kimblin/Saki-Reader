@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -227,11 +228,13 @@ fun CollapsingTabScreenHeader(
     // Measure the subtitle at its full slot height even while its visible area shrinks.
     val subtitleHeight = with(LocalDensity.current) { 12.sp.toDp() * 1.65f }.coerceAtLeast(20.dp)
 
-    GlassCard(
+    // Saki 2.0（GitHub 风格）：页头不再是大圆角玻璃卡，而是贴在画布上的扁平标题栏。
+    Box(
         modifier = modifier
-            .fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
+            .fillMaxWidth()
+            .wrapContentWidth(Alignment.CenterHorizontally)
             .widthIn(max = maxWidth).fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 18.dp)
             .headerHeight(
                 padding = { 4.dp * (1f - collapse) * (1f - collapse) },
                 visible = { 1f - collapse },
@@ -240,9 +243,8 @@ fun CollapsingTabScreenHeader(
                 alpha = 1f - ((fraction.value - .4f) / .4f).coerceIn(0f, 1f)
                 clip = true
             },
-        shape = RoundedCornerShape(24.dp)
     ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 2.dp)
             .headerHeight(padding = { (8f - 4f * compact).dp })) {
             Row(
                 modifier = Modifier
@@ -260,13 +262,14 @@ fun CollapsingTabScreenHeader(
                 if (titleVisible) Column(Modifier.weight(1f).graphicsLayer { alpha = titleOpacity() }.then(if (onTitleClick != null) Modifier.pullOutClickable(onClick = onTitleClick) else Modifier)) {
                     Text(
                         text = title,
-                        fontSize = 24.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
-                        color = titleColor,
-                        fontFamily = AppFonts.Serif,
+                        color = if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.onBackground else titleColor,
+                        fontFamily = AppFonts.SansSerif,
+                        letterSpacing = (-0.4).sp,
                         modifier = Modifier.fillMaxWidth().wenkuTabTitle(0).graphicsLayer {
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(titlePivot, .5f)
-                            scaleX = 1f - (5f / 24f) * compact
+                            scaleX = 1f - (6f / 26f) * compact
                             scaleY = scaleX
                         },
                         maxLines = 1
@@ -274,12 +277,11 @@ fun CollapsingTabScreenHeader(
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
-                            fontSize = 12.sp,
-                            // A body-style line height can exceed the shrinking subtitle slot.
+                            fontSize = 11.sp,
                             lineHeight = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = titleColor.copy(alpha = 0.75f),
-                            letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = (if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else titleColor).copy(alpha = 0.78f),
+                            letterSpacing = 1.2.sp,
                             maxLines = 1,
                             modifier = Modifier.fillMaxWidth()
                                 .graphicsLayer { alpha = subAlpha; clip = true }

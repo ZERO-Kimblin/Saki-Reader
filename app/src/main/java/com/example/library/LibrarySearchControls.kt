@@ -140,8 +140,8 @@ internal fun LibrarySearchNotice(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painterResource(com.example.ui.mascot.MascotSpriteSheet.readingDrawable),
+            com.example.ui.mascot.MascotImage(
+                mascotResId = com.example.ui.mascot.MascotSpriteSheet.readingDrawable,
                 contentDescription = null,
                 modifier = Modifier.size(54.dp),
             )

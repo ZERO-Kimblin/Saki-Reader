@@ -726,10 +726,9 @@ fun SettingsTabScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    androidx.compose.foundation.Image(
-                                        painter = androidx.compose.ui.res.painterResource(com.example.R.drawable.mascot_idle),
+                                    com.example.ui.mascot.MascotImage(
+                                        mascotResId = com.example.R.drawable.mascot_idle,
                                         contentDescription = str.t("挑选看板娘"),
-                                        contentScale = ContentScale.Fit,
                                         modifier = Modifier.size(52.dp),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -748,7 +747,10 @@ fun SettingsTabScreen(
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 com.example.ui.mascot.MascotImageSource.entries
-                                    .filter { it.id != com.example.ui.mascot.MascotImageSource.CUSTOM.id }
+                                    .filter {
+                                        it.id != com.example.ui.mascot.MascotImageSource.CUSTOM.id &&
+                                            it.id != com.example.ui.mascot.MascotImageSource.VARIANT.id
+                                    }
                                     .forEach { source ->
                                     val selected = mascotSource == source.id
                                     Row(

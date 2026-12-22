@@ -1,5 +1,6 @@
 package com.example.ui.wenku
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.kashif_e.backdrop.Backdrop
 import com.example.i18n.tr
@@ -543,13 +544,16 @@ fun WenkuPillButton(
         animationSpec = if (pressed) WenkuMotion.contactSpec() else WenkuMotion.settleSpec(),
         label = "wenkuPillPress"
     )
-    val base = if (primary) colors.ink else colors.raised
-    val fg = if (primary) colors.paper else colors.ink
+    // GitHub 风格按钮：主按钮为 Primer 绿（#1f883d / #238636），次按钮为白底细描边。
+    val scheme = MaterialTheme.colorScheme
+    val base = if (primary) (if (colors.isDark) Color(0xFF238636) else Color(0xFF1F883D)) else scheme.surface
+    val fg = if (primary) Color.White else scheme.onSurface
+    val edge = if (primary) Color(0x1FFFFFFF) else scheme.outlineVariant
     var activation by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
-            .height(WenkuTokens.PillHeight)
-            .widthIn(min = if (primary) 148.dp else 106.dp)
+            .height(44.dp)
+            .widthIn(min = if (primary) 124.dp else 92.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             // Hit test the whole 54dp button, not a renderer-dependent generic outline.
             // The squircle still clips the surface and content, but never the touch target.
@@ -567,9 +571,9 @@ fun WenkuPillButton(
                 }
             )
             .clip(WenkuTokens.pillShape)
-            .background(base.copy(alpha = if (enabled) 1f else 0.42f))
-            .border(0.7.dp, colors.ink.copy(alpha = if (primary) 0.08f else 0.12f), WenkuTokens.pillShape)
-            .padding(horizontal = 22.dp),
+            .background(base.copy(alpha = if (enabled) 1f else 0.45f))
+            .border(1.dp, edge, WenkuTokens.pillShape)
+            .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -582,8 +586,8 @@ fun WenkuPillButton(
         Text(
             text = text,
             color = fg,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
             fontFamily = AppFonts.Default,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -715,9 +719,10 @@ fun WenkuSectionHeader(
                 text = title,
                 modifier = Modifier.weight(1f).wenkuTabTitle(1, strength = .6f),
                 color = colors.ink,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = AppFonts.Serif,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = AppFonts.SansSerif,
+                letterSpacing = (-0.2).sp,
             )
             if (trailing != null) {
                 Row(

@@ -34,16 +34,16 @@ internal fun legibleThemeInk(light: Color, dark: Color, paper: Color, progress: 
 // Keep the persisted blue / violet / jade / rose / orange indices. Day accents carry
 // white text; night accents also work as foreground ink on the raised charcoal panel.
 val BasePrimaryColors = listOf(
-    Color(0xFF1D4DB9), Color(0xFF682BB9), Color(0xFF046849), Color(0xFFAC175B), Color(0xFFAB410B)
+    Color(0xFF0969DA), Color(0xFF8250DF), Color(0xFF1A7F37), Color(0xFFBF3989), Color(0xFFBC4C00)
 )
 val BaseSecondaryColors = listOf(
-    Color(0xFF265DB3), Color(0xFF7343B5), Color(0xFF087454), Color(0xFFAC316B), Color(0xFFAA4E13)
+    Color(0xFF218BFF), Color(0xFFA475F9), Color(0xFF2DA44E), Color(0xFFDB61A2), Color(0xFFE16F24)
 )
 internal val darkPrimaryColors = listOf(
-    Color(0xFF83B8FF), Color(0xFFBCABFF), Color(0xFF4FD1A5), Color(0xFFFF9FCB), Color(0xFFFFB076)
+    Color(0xFF58A6FF), Color(0xFFD2A8FF), Color(0xFF3FB950), Color(0xFFF778BA), Color(0xFFFFA657)
 )
 internal val darkSecondaryColors = listOf(
-    Color(0xFF9FC7FF), Color(0xFFCAB8FF), Color(0xFF83DCBD), Color(0xFFFFB5D6), Color(0xFFFFC392)
+    Color(0xFF79C0FF), Color(0xFFE2C5FF), Color(0xFF56D364), Color(0xFFFF9BCF), Color(0xFFFFB77C)
 )
 
 internal fun paperColorScheme(dark: Boolean, primaryIndex: Int, secondaryIndex: Int): ColorScheme {
@@ -52,8 +52,8 @@ internal fun paperColorScheme(dark: Boolean, primaryIndex: Int, secondaryIndex: 
     val primary = if (dark) night else day
     val accents = if (dark) darkSecondaryColors else BaseSecondaryColors
     val secondary = accents.getOrElse(secondaryIndex) { accents[2] }
-    val gold = if (dark) ChampagneGold else BronzeGold
-    val error = if (dark) Color(0xFFFFB4AA) else Color(0xFFAE2923)
+    val gold = if (dark) Color(0xFFE3B341) else Color(0xFF9A6700)
+    val error = if (dark) Color(0xFFFF7B72) else Color(0xFFCF222E)
     val surface = if (dark) Paper.PanelDark else Paper.PanelLight
     val ink = if (dark) Paper.InkDark else Paper.InkLight
     val base = if (dark) darkColorScheme() else lightColorScheme()
@@ -65,24 +65,24 @@ internal fun paperColorScheme(dark: Boolean, primaryIndex: Int, secondaryIndex: 
         tertiary = gold, onTertiary = gold.onColor(),
         tertiaryContainer = if (dark) Color(0xFF47381F) else Color(0xFFF9E8BD), onTertiaryContainer = ink,
         error = error, onError = error.onColor(),
-        errorContainer = if (dark) Color(0xFF542522) else Color(0xFFFFDAD5), onErrorContainer = ink,
+        errorContainer = if (dark) Color(0xFF3D1A1A) else Color(0xFFFFEBE9), onErrorContainer = ink,
         inversePrimary = if (dark) day else night,
         inverseSurface = if (dark) Paper.PanelLight else Paper.PanelDark,
         inverseOnSurface = if (dark) Paper.InkLight else Paper.InkDark,
         scrim = Color.Black,
         background = if (dark) Paper.PaperDark else Paper.PaperLight, onBackground = ink,
         surface = surface, onSurface = ink, surfaceTint = Color.Transparent,
-        surfaceVariant = if (dark) Paper.RaisedDark else Color(0xFFF0EDE5),
+        surfaceVariant = if (dark) Paper.RaisedDark else Color(0xFFF6F8FA),
         onSurfaceVariant = if (dark) Paper.InkSecondaryDark else Paper.InkSecondaryLight,
-        outline = if (dark) Paper.OutlineDark else Color(0xFF837E73),
-        outlineVariant = if (dark) Color(0xFF4A4740) else Color(0xFFDAD5C9),
-        surfaceDim = if (dark) Paper.PaperDark else Color(0xFFE0DCD2),
-        surfaceBright = if (dark) Color(0xFF403D36) else Paper.MilkLight,
-        surfaceContainerLowest = if (dark) Paper.PaperDark else Color(0xFFFFFEFA),
-        surfaceContainerLow = if (dark) Color(0xFF1B1A17) else Color(0xFFFAF8F2),
-        surfaceContainer = if (dark) surface else Color(0xFFF4F2EB),
-        surfaceContainerHigh = if (dark) Paper.RaisedDark else Color(0xFFEDEAE2),
-        surfaceContainerHighest = if (dark) Paper.RaisedHighDark else Color(0xFFE5E1D7)
+        outline = if (dark) Color(0xFF8B949E) else Color(0xFF8C959F),
+        outlineVariant = if (dark) Color(0xFF30363D) else Color(0xFFD0D7DE),
+        surfaceDim = if (dark) Paper.PaperDark else Color(0xFFEAEEF2),
+        surfaceBright = if (dark) Color(0xFF21262D) else Paper.MilkLight,
+        surfaceContainerLowest = if (dark) Paper.PaperDark else Color(0xFFFFFFFF),
+        surfaceContainerLow = if (dark) Color(0xFF161B22) else Color(0xFFF6F8FA),
+        surfaceContainer = if (dark) surface else Color(0xFFF6F8FA),
+        surfaceContainerHigh = if (dark) Paper.RaisedDark else Color(0xFFEAEEF2),
+        surfaceContainerHighest = if (dark) Paper.RaisedHighDark else Color(0xFFDFE5EB)
     )
 }
 

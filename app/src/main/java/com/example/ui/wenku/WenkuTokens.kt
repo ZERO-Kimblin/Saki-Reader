@@ -29,31 +29,32 @@ import kotlin.math.sin
  * Wenku8 设计令牌。详见 docs/wenku8-ui-port-plan.md。
  */
 object WenkuTokens {
-    val PaperLight = Color(0xFFF4F3EF)
-    val PanelLight = Color(0xFFFDFCFA)
-    val MilkLight = Color(0xFFFEFDF8)
-    val InkLight = Color(0xFF161613)
-    val InkSecondaryLight = Color(0xFF646B62)
+    // GitHub Primer 色板：浅色画布 #f6f8fa / 卡片 #ffffff / 描边 #d0d7de
+    val PaperLight = Color(0xFFF6F8FA)
+    val PanelLight = Color(0xFFFFFFFF)
+    val MilkLight = Color(0xFFFFFFFF)
+    val InkLight = Color(0xFF1F2328)
+    val InkSecondaryLight = Color(0xFF59636E)
 
-    val PaperDark = Color(0xFF151412)
-    val PanelDark = Color(0xFF21201C)
-    val MilkDark = Color(0xFFF9F7EF)
-    val RaisedDark = Color(0xFF2A2824)
-    val RaisedHighDark = Color(0xFF34322C)
-    val OutlineDark = Color(0xFF817E74)
-    val InkDark = Color(0xFFF4F1E8)
-    val InkSecondaryDark = Color(0xFFC5C0B5)
+    val PaperDark = Color(0xFF0D1117)
+    val PanelDark = Color(0xFF161B22)
+    val MilkDark = Color(0xFF1F2328)
+    val RaisedDark = Color(0xFF21262D)
+    val RaisedHighDark = Color(0xFF30363D)
+    val OutlineDark = Color(0xFF30363D)
+    val InkDark = Color(0xFFE6EDF3)
+    val InkSecondaryDark = Color(0xFF8B949E)
 
     val Scrim = Color.Black.copy(alpha = 0.16f)
 
-    val PanelRadius: Dp = 16.dp
+    val PanelRadius: Dp = 12.dp
     val CoverRadius: Dp = 6.dp
-    val GlassRadius: Dp = 28.dp
-    val IconButtonRadius: Dp = 24.dp
-    val PillRadius: Dp = 22.dp
-    val TextButtonRadius: Dp = 22.dp
-    val MenuRadius: Dp = 10.dp
-    val SheetRadius: Dp = 28.dp
+    val GlassRadius: Dp = 16.dp
+    val IconButtonRadius: Dp = 12.dp
+    val PillRadius: Dp = 12.dp
+    val TextButtonRadius: Dp = 12.dp
+    val MenuRadius: Dp = 8.dp
+    val SheetRadius: Dp = 16.dp
 
     val Space1: Dp = 4.dp
     val Space2: Dp = 8.dp
@@ -256,9 +257,9 @@ fun wenkuColors(): WenkuColors {
             paper = WenkuTokens.PaperLight,
             panel = WenkuTokens.PanelLight,
             milk = WenkuTokens.MilkLight,
-            raised = Color(0xFFF7F5EF),
-            raisedHigh = Color(0xFFEFEDE6),
-            outline = Color(0xFFD9D5CA),
+            raised = Color(0xFFF6F8FA),
+            raisedHigh = Color(0xFFEAEEF2),
+            outline = Color(0xFFD0D7DE),
             ink = WenkuTokens.InkLight,
             inkSecondary = WenkuTokens.InkSecondaryLight,
             isDark = false

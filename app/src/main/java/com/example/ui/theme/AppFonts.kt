@@ -50,8 +50,8 @@ object AppFonts {
     /** 界面默认体（正文、按钮、列表等一切 chrome）= Noto Sans SC。 */
     val Default: FontFamily = uiSans
 
-    /** 衬线体：书籍标题、封面书名、四 Tab 页大标题 = Noto Serif SC。 */
-    val Serif: FontFamily = uiSerif
+    /** 2.0 UI 改为 GitHub 风格无衬线标题（衬线仅保留给阅读器正文 [ReadingSerif]）。 */
+    val Serif: FontFamily = uiSans
 
     /** 黑体 / 无衬线 = Noto Sans SC（与 [Default] 同族）。 */
     val SansSerif: FontFamily = uiSans

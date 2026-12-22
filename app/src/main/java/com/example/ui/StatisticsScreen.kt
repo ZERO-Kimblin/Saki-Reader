@@ -655,8 +655,8 @@ private fun PeriodOverviewCard(
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Image(
-                                painter = painterResource(id = MascotSpriteSheet.readingDrawable),
+                            com.example.ui.mascot.MascotImage(
+                                mascotResId = MascotSpriteSheet.readingDrawable,
                                 contentDescription = null,
                                 modifier = Modifier.size(36.dp)
                             )

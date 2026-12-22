@@ -13,6 +13,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -182,259 +184,98 @@ fun AppBottomTabBar(
     backdrop: Backdrop? = null,
     planeDrag: WenkuPlaneDrag<Int>? = null,
 ) {
-    val a11y = rememberWenkuAccessibility()
+    // Saki 2.0：GitHub Mobile 风格扁平底栏 —— 顶边细线 + 画布色 + 选中态药丸底。
     val colors = wenkuColors()
+    val scheme = MaterialTheme.colorScheme
     val tablet = com.example.ui.adaptive.rememberWindowPosture().isTablet
     val dockCap = if (tablet) 460.dp else 560.dp
-    if (LocalRenderQuality.current.minimal || a11y.highContrast) {
-        Row(
-            modifier.fillMaxWidth().navigationBarsPadding()
-                .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = dockCap).fillMaxWidth()
-                .then(if (tablet) Modifier.padding(vertical = 6.dp).clip(PaperCrystal.Pill) else Modifier)
-                .background(colors.panel)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEachIndexed { index, item ->
-                Column(
-                    Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).clip(PaperCrystal.Small)
-                        .background(if (index == selectedIndex) colors.raised else Color.Transparent)
-                        .pullOutClickable { onTabSelected(index) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        if (index == selectedIndex) item.selectedIcon else item.icon,
-                        item.label,
-                        modifier = Modifier.size(22.dp),
-                        tint = if (index == selectedIndex) MaterialTheme.colorScheme.primary else colors.ink
-                    )
-                    Text(item.label, fontSize = 10.sp, color = if (index == selectedIndex) MaterialTheme.colorScheme.primary else colors.ink)
-                }
-            }
-        }
-        return
-    }
-
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
-    val layoutDirection = LocalLayoutDirection.current
-    val reduced = a11y.reduceMotion
-    val enhanced = a11y.decorativeMotion && LocalRenderQuality.current.enhancedMotion
-    val tactile = LocalHapticsEnabled.current
-    val selected by rememberUpdatedState(selectedIndex)
-    val latestSelect by rememberUpdatedState(onTabSelected)
-    val targetIndicator = selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat()
-    val indicator = rememberDockLensState(targetIndicator)
-    val dockDragging = remember { mutableStateOf(false) }
-    var direct by remember { mutableStateOf(false) }
-    LaunchedEffect(targetIndicator, items.size, reduced, dockDragging.value) {
-        if (!dockDragging.value) indicator.aim(targetIndicator, snap = reduced)
-    }
-    val press = remember { Animatable(0f) }
-    val stretch = remember { Animatable(0f) }
-    var fingerSlot by remember { mutableFloatStateOf(targetIndicator) }
-    var resetJob by remember { mutableStateOf<Job?>(null) }
-
-    val collapseProgress = animateFloatAsState(
-        targetValue = if (collapseState.collapsed) 1f else 0f,
-        animationSpec = if (reduced) snap() else WenkuMotion.spring(),
-        label = "wenkuDockCollapse"
-    )
-    val labelFraction = remember(collapseProgress) { { 1f - collapseProgress.value.coerceIn(0f, 1f) } }
-    val selectedColor = MaterialTheme.colorScheme.primary
-    val shape = PaperCrystal.Floating
-    val material = rememberCrystalSurface(
-        shape = shape,
-        source = backdrop,
-        tint = colors.panel.copy(alpha = if (colors.isDark) .78f else .70f),
-        fallback = colors.panel.copy(alpha = .96f),
-        blur = DockBlur,
-        elevation = 10.dp,
-        lensHeight = 8.dp,
-        lensAmount = DockRefraction
-    )
-
-    // 安全区 + 6dp 外缩，浮在内容之上。
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .drawWithCache {
-                val fade = Brush.verticalGradient(0f to Color.Transparent, .55f to colors.paper.copy(alpha = .12f),
-                    1f to colors.paper.copy(alpha = .96f))
-                onDrawBehind { if (backdrop != null) drawRect(fade) }
-            }
-            .padding(horizontal = 12.dp, vertical = DockVerticalPadding)
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
+            .background(colors.panel)
+            .navigationBarsPadding()
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = dockCap)
-                .fillMaxWidth()
-                .height(DockSurfaceHeight)
-                .testTag("app_tab_bar_surface")
-                // Selection and callback use rememberUpdatedState; a tab change must not cancel a held drag.
-                .pointerInput(items.size, layoutDirection, reduced, tactile, planeDrag) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (down.isConsumed || items.isEmpty()) return@awaitEachGesture
-                        val tracker = VelocityTracker()
-                        tracker.addPosition(down.uptimeMillis, down.position)
-                        val width = size.width.toFloat().coerceAtLeast(1f)
-                        val slotWidth = width / items.size.coerceAtLeast(1)
-                        val rawSlot = down.position.x / slotWidth - .5f
-                        val touchSlot = if (layoutDirection == LayoutDirection.Rtl) {
-                            items.lastIndex - rawSlot
-                        } else rawSlot
-                        fingerSlot = touchSlot.roundToIntCompat().coerceIn(0, items.lastIndex.coerceAtLeast(0)).toFloat()
-                        dockDragging.value = true
-                        var tickSlot = fingerSlot.toInt()
-                        var lastTick = 0L
-                        var released = false
-                        try {
-                            if (!reduced) scope.launch {
-                                press.animateTo(1f, tween(WenkuMotion.CONTACT_MS, easing = WenkuMotion.ease))
-                            }
-                            indicator.aim(fingerSlot, snap = reduced)
-                            var pointerDown = true
-                            var moved = false
-                            var lastX = down.position.x
-                            var lastUptime = down.uptimeMillis
-                            var lastMove = lastUptime
-                            var lastSpeed = 0f
-                            var releaseTime = lastUptime
-                            while (pointerDown) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                                if (change.isConsumed || event.changes.size != 1) {
-                                    event.changes.forEach { it.consume() }
-                                    return@awaitEachGesture
-                                }
-                                if (!change.pressed) {
-                                    if (moved) {
-                                        change.consume()
-                                        fingerSlot = dockFingerSlot(change.position.x, slotWidth, items.size, layoutDirection)
-                                        if (!reduced) planeDrag?.move(fingerSlot, if (layoutDirection == LayoutDirection.Rtl) -1 else 1)
-                                    }
-                                    released = true
-                                    pointerDown = false
-                                    releaseTime = change.uptimeMillis
-                                    // A duplicate UP sample makes polynomial trackers infer a
-                                    // spurious reversal. Only feed actual, timed displacement.
-                                    if (change.position.x != lastX && releaseTime > lastUptime) {
-                                        lastSpeed = (change.position.x - lastX) * 1000f / (releaseTime - lastUptime)
-                                        lastMove = releaseTime
-                                        tracker.addPosition(releaseTime, change.position)
-                                    }
-                                    break
-                                }
-                                val dx = change.position.x - lastX
-                                val dt = (change.uptimeMillis - lastUptime).coerceAtLeast(1L)
-                                val vx = dx / (dt / 1000f)
-                                if (dx != 0f) {
-                                    lastSpeed = vx
-                                    lastMove = change.uptimeMillis
-                                }
-                                lastX = change.position.x
-                                lastUptime = change.uptimeMillis
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                if (!moved && abs(change.position.x - down.position.x) > viewConfiguration.touchSlop) {
-                                    moved = true
-                                }
-                                if (!moved) continue
-                                change.consume()
-                                val target = (vx * WenkuMotion.DOCK_STRETCH_FACTOR)
-                                    .coerceIn(-WenkuMotion.DOCK_STRETCH_LIMIT, WenkuMotion.DOCK_STRETCH_LIMIT)
-                                if (!reduced) scope.launch {
-                                    stretch.snapTo(stretch.value + (target - stretch.value) * WenkuMotion.DOCK_STRETCH_LERP)
-                                }
-                                fingerSlot = dockFingerSlot(change.position.x, slotWidth, items.size, layoutDirection)
-                                direct = true
-                                indicator.aim(fingerSlot, snap = reduced)
-                                if (!reduced) planeDrag?.move(fingerSlot, if (layoutDirection == LayoutDirection.Rtl) -1 else 1)
-                                val nearest = fingerSlot.roundToIntCompat()
-                                if (nearest != tickSlot) {
-                                    tickSlot = nearest
-                                    if (tactile && change.uptimeMillis - lastTick >= 45L) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        lastTick = change.uptimeMillis
-                                    }
-                                }
-                                resetJob?.cancel()
-                                if (!reduced) resetJob = scope.launch {
-                                    delay(WenkuMotion.DOCK_IDLE_MS)
-                                    stretch.animateTo(0f, WenkuMotion.spring())
-                                }
-                            }
-                            val velocity = if (moved) dockReleaseSpeed(
-                                tracker.calculateVelocity().x, lastSpeed, releaseTime - lastMove
-                            ) else 0f
-                            val slots = dockSlotVelocity(velocity, slotWidth, layoutDirection)
-                            val projected = fingerSlot + (slots * WenkuMotion.DOCK_PROJECT)
-                                .coerceIn(-WenkuMotion.DOCK_PROJECT_LIMIT, WenkuMotion.DOCK_PROJECT_LIMIT)
-                            val target = projected.roundToIntCompat().coerceIn(0, items.lastIndex.coerceAtLeast(0))
-                            if (moved) {
-                                if (!reduced) planeDrag?.release(slots)
-                                indicator.land(fingerSlot, target.toFloat(), reduced, slots)
-                                if (target != selected) latestSelect(target)
-                            } else indicator.aim(selected.toFloat(), snap = reduced)
-                        } finally {
-                            resetJob?.cancel()
-                            if (!released) {
-                                if (direct && !reduced) planeDrag?.release(0f)
-                                indicator.aim(selected.toFloat(), snap = true)
-                            }
-                            direct = false
-                            dockDragging.value = false
-                            if (!reduced) {
-                                scope.launch { stretch.animateTo(0f, WenkuMotion.spring()) }
-                                scope.launch { press.animateTo(0f, WenkuMotion.spring()) }
-                            }
-                        }
-                    }
-                }
-                // Keep hit coordinates outside the decorative press/flow deformation.
-                .graphicsLayer {
-                    val pressure = if (reduced) 0f else press.value
-                    val flow = if (reduced) 0f else stretch.value
-                    translationX = flow * .16f
-                    translationY = -pressure * .6f
-                    scaleX = 1f + pressure * .022f + abs(flow) * .00125f
-                    scaleY = 1f + pressure * .065f - abs(flow) * .0006f
-                }
-        ) {
-            // 玻璃单独一层 layer：指示条/按压缩放这些逐帧变化只重绘自己的层，
-            // 不会把 drawBackdrop 的整屏采样 + 模糊一起重录（点 Tab 卡顿的主因）。
-            Box(
-                Modifier.matchParentSize().graphicsLayer {
-                    scaleY = 1f - collapseProgress.value.coerceIn(0f, 1f) * (4f / 56f)
-                }.then(material)
-            )
-            DockLens(
-                modifier = Modifier.matchParentSize(),
-                state = indicator,
-                count = items.size,
-                selectedColor = selectedColor,
-                backdrop = backdrop.takeIf { enhanced && a11y.blurEnabled && android.os.Build.VERSION.SDK_INT >= 33 },
-                enhanced = enhanced,
-                collapse = { collapseProgress.value.coerceIn(0f, 1f) },
-                pressure = { if (reduced) 0f else press.value },
-                directSlot = { if (direct) fingerSlot else planeDrag?.track?.slot },
-            )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .widthIn(max = dockCap)
+                    .fillMaxWidth()
+                    .testTag("app_tab_bar_surface")
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEachIndexed { index, item ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        DockTab(
-                            item = item,
-                            selected = index == selectedIndex,
-                            labelFraction = labelFraction,
-                            ink = if (index == selectedIndex) selectedColor else colors.ink,
-                            onClick = { onTabSelected(index) }
+                    val selected = index == selectedIndex
+                    val tint = if (selected) scheme.primary else colors.inkSecondary
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                this.selected = selected
+                                contentDescription = item.label
+                            }
+                            .pullOutClickable(role = Role.Tab) { onTabSelected(index) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .widthIn(min = 50.dp)
+                                .clip(PaperCrystal.Small)
+                                .background(if (selected) scheme.primary.copy(alpha = if (colors.isDark) .22f else .10f) else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val wenkuSymbol = if (selected) item.wenkuSelectedSymbol else item.wenkuSymbol
+                            if (wenkuSymbol != null) {
+                                com.example.ui.wenku.WenkuIcon(
+                                    symbol = wenkuSymbol,
+                                    size = 20.dp,
+                                    tint = tint,
+                                    active = selected,
+                                    entrance = false,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.icon,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            item.badgeCount?.takeIf { it > 0 }?.let { count ->
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 1.dp, end = 4.dp)
+                                        .defaultMinSize(minWidth = 14.dp, minHeight = 14.dp)
+                                        .background(scheme.error, CircleShape)
+                                        .padding(horizontal = 3.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (count > 99) "99+" else count.toString(),
+                                        color = scheme.onError,
+                                        fontSize = 8.5.sp, lineHeight = 11.sp, maxLines = 1,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            color = tint,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -445,7 +286,6 @@ fun AppBottomTabBar(
 
 internal val AppRailWidth = 84.dp
 
-/** Wide windows use the same animated tab glyphs and actions as the compact dock. */
 @Composable
 internal fun AppNavigationRail(
     items: List<AppTabItem>,
@@ -453,30 +293,50 @@ internal fun AppNavigationRail(
     onTabSelected: (Int) -> Unit,
 ) {
     val colors = wenkuColors()
-    val reduce = rememberWenkuAccessibility().reduceMotion
-    val position = animateDpAsState(
-        targetValue = 56.dp * selectedIndex,
-        animationSpec = if (reduce) tween(0) else WenkuMotion.spring(),
-        label = "railSelection",
-    )
-    com.example.ui.wenku.WenkuGlassSurface(
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-            .width(AppRailWidth - 20.dp).testTag("app_tab_rail"),
-        shape = PaperCrystal.Floating,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(6.dp),
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .width(AppRailWidth - 20.dp)
+            .clip(PaperCrystal.Floating)
+            .background(colors.panel)
+            .border(1.dp, scheme.outlineVariant, PaperCrystal.Floating)
+            .padding(6.dp)
+            .testTag("app_tab_rail")
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        items.forEachIndexed { index, item ->
+            val selected = index == selectedIndex
+            val tint = if (selected) scheme.primary else colors.inkSecondary
             Box(
-                Modifier.fillMaxWidth().offset { androidx.compose.ui.unit.IntOffset(0, position.value.roundToPx()) }
-                    .height(56.dp).clip(PaperCrystal.Panel)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)),
-            )
-            Column(Modifier.fillMaxWidth()) {
-                items.forEachIndexed { index, item ->
-                    DockTab(item, index == selectedIndex, labelFraction = { 1f },
-                        ink = if (index == selectedIndex) MaterialTheme.colorScheme.primary else colors.ink) {
-                        onTabSelected(index)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(PaperCrystal.Small)
+                    .background(if (selected) scheme.primary.copy(alpha = if (colors.isDark) .22f else .10f) else Color.Transparent)
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Tab
+                        this.selected = selected
+                        contentDescription = item.label
                     }
+                    .pullOutClickable(role = Role.Tab) { onTabSelected(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(
+                        imageVector = if (selected) item.selectedIcon else item.icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(21.dp),
+                    )
+                    Text(
+                        text = item.label,
+                        fontSize = 10.5.sp,
+                        color = tint,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
                 }
             }
         }

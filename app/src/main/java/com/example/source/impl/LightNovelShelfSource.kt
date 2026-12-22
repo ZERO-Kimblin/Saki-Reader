@@ -1,6 +1,14 @@
 package com.example.source.impl
 
 import android.content.Context
+import com.example.discover.DiscoverCatalog
+import com.example.discover.DiscoverDimension
+import com.example.discover.DiscoverEngine
+import com.example.discover.DiscoverEntry
+import com.example.discover.DiscoverFeed
+import com.example.discover.DiscoverNativeCategory
+import com.example.discover.DiscoverPage
+import com.example.discover.DiscoverQuery
 import com.example.i18n.tr
 import com.example.source.ComicChapter
 import com.example.source.ComicSource
@@ -8,6 +16,7 @@ import com.example.source.DetailLink
 import com.example.source.DownloadInfo
 import com.example.source.LoginCredential
 import com.example.source.NovelChapterContent
+import com.example.source.NovelInfo
 import com.example.source.SearchBook
 import com.example.source.SourceCapabilities
 import com.example.source.SourceException
@@ -15,7 +24,7 @@ import com.example.source.SourceResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,17 +36,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 import kotlin.coroutines.resume
-import kotlin.math.min
 
 /**
  * Saki Reader：轻书架（lightnovel.love）原生书源。
  *
  * 站点后端为 ASP.NET Core SignalR（MessagePack 协议），浏览与阅读均需登录账号。
- * 流程：HTTP 登录换取 JWT → negotiate → WebSocket 连接 /hub/api?access_token=JWT →
- * 发送 MessagePack 调用（GetBookList / GetBookInfo / GetNovelContent）。
+ * 流程：HTTP 登录换取 JWT → 带 Bearer 鉴权 negotiate → WebSocket 连接 /hub/api →
+ * 发送 MessagePack 调用（GetBookList / GetBookCategories / GetBookInfo / GetNovelContent）。
+ *
+ * 协议细节对齐官方前端源码（lnweb）：
+ * - HTTP 返回统一信封 { Success, Response, Status, Msg }；
+ * - 实时调用 envelope 同样包在 SignalR completion 的 result 中；
+ * - SignalR 的 negotiate 与 WebSocket 都需要携带 access token（Authorization: Bearer 或 access_token 查询参数）。
  */
 class LightNovelShelfSource(
     context: Context,
@@ -60,14 +73,17 @@ class LightNovelShelfSource(
     private val prefs by lazy { app.getSharedPreferences("saki_lightnovel_account", Context.MODE_PRIVATE) }
     private val http: OkHttpClient by lazy {
         client ?: OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
-            .callTimeout(40, TimeUnit.SECONDS)
+            .callTimeout(35, TimeUnit.SECONDS)
             .build()
     }
 
     private val bases = listOf("https://api.lightnovel.life", "https://cf-api.lightnovel.life")
+
+    @Volatile
+    private var activeBase: String = bases[0]
 
     private fun token(): String = prefs.getString("token", "").orEmpty()
     private fun refreshToken(): String = prefs.getString("refresh", "").orEmpty()
@@ -106,10 +122,11 @@ class LightNovelShelfSource(
                             if (access.isBlank()) throw SourceException.LoginError(
                                 SourceException.LoginFailureKind.UNRECOGNIZED_RESPONSE, tr("登录响应缺少凭证"))
                             prefs.edit().putString("token", access).putString("refresh", refresh).putString("email", email).apply()
+                            activeBase = base
                             return@withContext SourceResult.Success(true)
                         }
                         val msg = json?.optString("Msg").orEmpty().ifBlank { "HTTP ${resp.code}" }
-                        if (resp.code in 400..499) {
+                        if (resp.code in 400..499 || json?.optInt("Status", 0) in 400..499) {
                             return@withContext SourceResult.Error(SourceException.LoginError(
                                 SourceException.LoginFailureKind.CREDENTIALS, tr("轻书架登录失败：") + msg))
                         }
@@ -126,23 +143,31 @@ class LightNovelShelfSource(
         }
     }
 
-    /** 若 access token 失效则用 refresh token 换新。 */
-    private fun tryRefresh(base: String): Boolean {
+    /** 用 refresh token 换取新的 access token；成功返回 true。 */
+    private fun tryRefresh(): Boolean {
         val rt = refreshToken()
         if (rt.isBlank()) return false
-        return runCatching {
-            val body = JSONObject().put("token", rt).toString().toRequestBody("application/json".toMediaType())
-            val req = Request.Builder().url("$base/api/user/refresh_token")
-                .header("Accept", "application/json").header("x-id", visitorId()).header("User-Agent", UA)
-                .post(body).build()
-            http.newCall(req).execute().use { resp ->
-                val json = runCatching { JSONObject(resp.body?.string().orEmpty()) }.getOrNull()
-                if (resp.code == 200 && json?.optBoolean("Success") == true) {
-                    val t = json.optString("Response")
-                    if (t.isNotBlank()) { prefs.edit().putString("token", t).apply(); true } else false
-                } else false
-            }
-        }.getOrDefault(false)
+        for (base in bases) {
+            val ok = runCatching {
+                val body = JSONObject().put("token", rt).toString().toRequestBody("application/json".toMediaType())
+                val req = Request.Builder().url("$base/api/user/refresh_token")
+                    .header("Accept", "application/json").header("x-id", visitorId()).header("User-Agent", UA)
+                    .post(body).build()
+                http.newCall(req).execute().use { resp ->
+                    val json = runCatching { JSONObject(resp.body?.string().orEmpty()) }.getOrNull()
+                    if (resp.code == 200 && json?.optBoolean("Success") == true) {
+                        val t = json.optString("Response")
+                        if (t.isNotBlank()) {
+                            prefs.edit().putString("token", t).apply()
+                            activeBase = base
+                            true
+                        } else false
+                    } else false
+                }
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     private fun visitorId(): String {
@@ -154,105 +179,236 @@ class LightNovelShelfSource(
 
     // ── SignalR (MessagePack) 调用 ──────────────────────────────────────────
 
-    @Suppress("UNCHECKED_CAST")
-    private suspend fun call(method: String, params: JSONObject): SourceResult<JSONObject> =
-        hubInvokeRaw(method, params) as SourceResult<JSONObject>
+    private fun unauthorizedError(message: String): Boolean {
+        val m = message.lowercase()
+        return m.contains("unauthorized") || m.contains("401") || m.contains("not authenticated")
+    }
 
-    private suspend fun hubInvokeRaw(method: String, params: JSONObject): Any = suspendCancellableCoroutine { cont ->
-        var settled = false
-        fun finish(r: Any) { if (!settled) { settled = true; if (cont.isActive) cont.resume(r) } }
-        val base = bases[0]
-        val negReq = Request.Builder().url("$base/hub/api/negotiate?negotiateVersion=1")
-            .post("{}".toRequestBody("application/json".toMediaType()))
-            .header("x-id", visitorId()).header("User-Agent", UA).build()
-        val neg = runCatching {
-            http.newCall(negReq).execute().use { r ->
-                if (!r.isSuccessful) throw SourceException.NetworkError("轻书架 negotiate HTTP ${r.code}")
-                JSONObject(r.body?.string().orEmpty())
+    /** 调用 hub 方法并解包 MessageModel 信封，返回 Response 载荷（JSONObject / JSONArray / 基础类型）。 */
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun hubInvoke(method: String, params: JSONObject): SourceResult<Any?> {
+        var result = hubInvokeOnce(method, params)
+        if (result is SourceResult.Error && unauthorizedError(result.exception.message.orEmpty()) && tryRefresh()) {
+            result = hubInvokeOnce(method, params)
+        }
+        return result
+    }
+
+    private suspend fun hubInvokeOnce(method: String, params: JSONObject): SourceResult<Any?> {
+        // negotiate：按可用性尝试各接入点，必须携带 Bearer 鉴权（否则 SignalR 视为匿名连接）。
+        var lastError: SourceException? = null
+        var base: String? = null
+        var connToken: String? = null
+        val ordered = listOf(activeBase) + bases.filter { it != activeBase }
+        for (candidate in ordered) {
+            try {
+                val negReq = Request.Builder().url("$candidate/hub/api/negotiate?negotiateVersion=1")
+                    .post("{}".toRequestBody("application/json".toMediaType()))
+                    .header("Authorization", "Bearer ${token()}")
+                    .header("Accept", "application/json")
+                    .header("x-id", visitorId()).header("User-Agent", UA).build()
+                val neg: JSONObject = try {
+                    http.newCall(negReq).execute().use { r ->
+                        if (r.code == 401 || r.code == 403) throw SourceException.NetworkError("轻书架鉴权失败（HTTP ${r.code}）")
+                        if (!r.isSuccessful) throw SourceException.NetworkError("轻书架 negotiate HTTP ${r.code}")
+                        JSONObject(r.body?.string().orEmpty())
+                    }
+                } catch (e: SourceException) {
+                    lastError = e
+                    continue
+                } catch (e: Exception) {
+                    lastError = SourceException.NetworkError(e.message ?: "轻书架连接失败", e)
+                    continue
+                }
+                val ct = neg.optString("connectionToken")
+                if (ct.isBlank()) {
+                    lastError = SourceException.NetworkError(neg.optString("error").ifBlank { "轻书架 negotiate 未返回 connectionToken" })
+                    continue
+                }
+                base = candidate
+                connToken = ct
+                break
+            } catch (e: SourceException) {
+                lastError = e
+            } catch (e: Exception) {
+                lastError = SourceException.NetworkError(e.message ?: "轻书架连接失败", e)
             }
-        }.getOrElse { e -> finish(SourceResult.Error(SourceException.NetworkError(e.message ?: "轻书架连接失败", e))); return@suspendCancellableCoroutine }
-        val connToken = neg.optString("connectionToken")
-        val wsUrl = base.replaceFirst("https://", "wss://") + "/hub/api?id=" +
-            java.net.URLEncoder.encode(connToken, "UTF-8") + "&access_token=" +
-            java.net.URLEncoder.encode(token(), "UTF-8")
+        }
+        val useBase = base
+        val useToken = connToken
+        if (useBase == null || useToken == null) {
+            return SourceResult.Error(lastError ?: SourceException.NetworkError("轻书架无法连接"))
+        }
+        activeBase = useBase
+        val outcome = withTimeoutOrNull(22_000L) { invokeOnSocket(useBase, useToken, method, params) }
+        return outcome ?: SourceResult.Error(SourceException.NetworkError("轻书架请求超时"))
+    }
+
+    private suspend fun invokeOnSocket(
+        base: String,
+        connToken: String,
+        method: String,
+        params: JSONObject,
+    ): SourceResult<Any?> = suspendCancellableCoroutine { cont ->
+        var settled = false
+        fun finish(r: SourceResult<Any?>) {
+            if (!settled) {
+                settled = true
+                if (cont.isActive) cont.resume(r)
+            }
+        }
+        val wsUrl = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") +
+            "/hub/api?id=" + java.net.URLEncoder.encode(connToken, "UTF-8") +
+            "&access_token=" + java.net.URLEncoder.encode(token(), "UTF-8")
         val invId = "1"
-        val pending = ByteArrayOutputStream()
         var handshakeDone = false
+        var buffer = ByteArray(0)
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send("{\"protocol\":\"messagepack\",\"version\":1}\u001e")
-                webSocket.send(okio.ByteString.of(*encodeInvocation(invId, method, params)))
+                val payload = encodeFrame(invId, method, params)
+                webSocket.send(okio.ByteString.of(*payload))
             }
+
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
-                pending.write(bytes.toByteArray())
-                var data = pending.toByteArray()
+                buffer += bytes.toByteArray()
                 if (!handshakeDone) {
-                    val sep = data.indexOf(0x1e.toByte())
-                    if (sep < 0) return
+                    val sep = buffer.indexOf(0x1e.toByte())
+                    if (sep < 0) {
+                        if (buffer.size > 4096) finish(SourceResult.Error(SourceException.NetworkError("轻书架握手异常")))
+                        return
+                    }
                     handshakeDone = true
-                    data = data.copyOfRange(sep + 1, data.size)
+                    buffer = if (sep + 1 <= buffer.size) buffer.copyOfRange(sep + 1, buffer.size) else ByteArray(0)
                 }
                 var pos = 0
-                while (pos < data.size) {
-                    val vh = readVarint(data, pos) ?: break
+                while (pos < buffer.size) {
+                    val vh = readVarint(buffer, pos) ?: break
                     val (len, consumed) = vh
-                    if (len <= 0 || pos + consumed + len > data.size) break
-                    val payload = data.copyOfRange(pos + consumed, pos + consumed + len)
+                    if (len <= 0 || pos + consumed + len > buffer.size) break
+                    val payload = buffer.copyOfRange(pos + consumed, pos + consumed + len)
                     pos += consumed + len
                     val msg = runCatching { MsgPack.decode(payload) as? List<*> }.getOrNull() ?: continue
                     val type = (msg.getOrNull(0) as? Number)?.toInt() ?: continue
-                    if (type == 3 && msg.getOrNull(2) == invId) {
+                    if (type == 6 || type == 7) continue // ping / close
+                    if (type == 3 && msg.getOrNull(2)?.toString() == invId) {
                         val kind = (msg.getOrNull(3) as? Number)?.toInt() ?: 1
-                        val result: Any = if (kind == 1) {
-                            SourceResult.Error(SourceException.NetworkError(tr("轻书架：") + ((msg.getOrNull(4) as? String) ?: "调用失败")))
+                        if (kind == 1) {
+                            val err = msg.getOrNull(4) as? String ?: "调用失败"
+                            finish(SourceResult.Error(SourceException.NetworkError(tr("轻书架：") + err)))
                         } else {
-                            val j = toJson(msg.getOrNull(4))
-                            val env = j.optJSONObject("Response")
-                            if (j.has("Success") && !j.optBoolean("Success", true)) {
-                                SourceResult.Error(SourceException.ParseError(j.optString("Msg").ifBlank { tr("轻书架返回失败") }))
-                            } else SourceResult.Success(env ?: j)
+                            finish(unwrapEnvelope(msg.getOrNull(4)))
                         }
-                        finish(result)
                         runCatching { webSocket.close(1000, null) }
+                        return
                     }
                 }
-                pending.reset()
-                if (pos < data.size) pending.write(data, pos, data.size - pos)
+                buffer = if (pos < buffer.size) buffer.copyOfRange(pos, buffer.size) else ByteArray(0)
             }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 finish(SourceResult.Error(SourceException.NetworkError(t.message ?: "轻书架连接失败", t)))
             }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 finish(SourceResult.Error(SourceException.NetworkError("轻书架连接已关闭")))
             }
         }
-        val ws = http.newWebSocket(Request.Builder().url(wsUrl).header("User-Agent", UA).build(), listener)
+        val request = Request.Builder().url(wsUrl)
+            .header("Authorization", "Bearer ${token()}")
+            .header("User-Agent", UA).build()
+        val ws = http.newWebSocket(request, listener)
         cont.invokeOnCancellation { runCatching { ws.cancel() } }
     }
 
+    /** 解包 { Success, Response, Status, Msg }；Response 可能是对象、数组、JSON 字符串或 gzip 字节。 */
+    private fun unwrapEnvelope(raw: Any?): SourceResult<Any?> {
+        val root = raw as? Map<*, *>
+            ?: return SourceResult.Success(convert(raw))
+        // 某些方法直接返回数组/标量，而不是信封。
+        if (!root.containsKey("Success") && !root.containsKey("Response")) return SourceResult.Success(convert(root))
+        val success = when (val s = root["Success"]) {
+            null -> true
+            is Boolean -> s
+            is Number -> s.toInt() != 0
+            else -> s.toString().equals("true", ignoreCase = true)
+        }
+        if (!success) {
+            val msg = root["Msg"]?.toString().orEmpty().ifBlank { tr("轻书架返回失败") }
+            return SourceResult.Error(SourceException.ParseError(msg))
+        }
+        return SourceResult.Success(convert(root["Response"]))
+    }
+
+    private fun convert(v: Any?): Any? = when (v) {
+        null -> null
+        is Map<*, *> -> JSONObject().also { o -> v.forEach { (k, value) -> o.put(k.toString(), convert(value)) } }
+        is List<*> -> JSONArray().also { a -> v.forEach { a.put(convert(it)) } }
+        is ByteArray -> decodeBytes(v)
+        is okio.ByteString -> decodeBytes(v.toByteArray())
+        is String -> parseMaybeJson(v)
+        else -> v
+    }
+
+    private fun decodeBytes(bytes: ByteArray): Any? {
+        val raw = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            runCatching { GZIPInputStream(bytes.inputStream()).use { it.readBytes() } }.getOrDefault(bytes)
+        } else bytes
+        return parseMaybeJson(String(raw, Charsets.UTF_8))
+    }
+
+    private fun parseMaybeJson(text: String): Any? {
+        val t = text.trim()
+        if (t.startsWith("{") || t.startsWith("[")) {
+            runCatching { JSONObject(t) }.getOrNull()?.let { return it }
+            runCatching { JSONArray(t) }.getOrNull()?.let { return it }
+        }
+        return text
+    }
+
+    private fun asObject(r: SourceResult<Any?>): JSONObject? = (r as? SourceResult.Success)?.data as? JSONObject
+    private fun asArray(r: SourceResult<Any?>): JSONArray? = (r as? SourceResult.Success)?.data as? JSONArray
+
+    // ── 搜索 / 发现 / 详情 ───────────────────────────────────────────────────
+
     override suspend fun search(keyword: String): SourceResult<List<SearchBook>> = withContext(Dispatchers.IO) {
         if (!isLoggedIn()) return@withContext SourceResult.Error(SourceException.LoginRequired)
-        val params = JSONObject().put("Page", 1).put("Size", 24).put("Order", "view").put("KeyWords", keyword)
-        when (val r = call("GetBookList", params)) {
+        val params = JSONObject()
+            .put("Page", 1).put("Size", 24).put("KeyWords", keyword.trim())
+            .put("IgnoreJapanese", true).put("IgnoreAI", true)
+        when (val r = hubInvoke("GetBookList", params)) {
             is SourceResult.Error -> r
             is SourceResult.Success -> {
-                val rows = r.data.optJSONArray("Data") ?: r.data.optJSONArray("data") ?: JSONArray()
-                val list = (0 until rows.length()).mapNotNull { i -> bookFromList(rows.optJSONObject(i)) }
-                SourceResult.Success(list)
+                val obj = r.data as? JSONObject
+                if (obj == null) {
+                    val arr = r.data as? JSONArray ?: JSONArray()
+                    return@withContext SourceResult.Success(booksFromArray(arr))
+                }
+                val rows = obj.optJSONArray("Data") ?: obj.optJSONArray("data") ?: JSONArray()
+                if (rows.length() == 0 && keyword.isNotBlank() && !obj.has("Data")) {
+                    return@withContext SourceResult.Error(SourceException.ParseError(
+                        tr("轻书架返回格式异常：") + obj.keys().asSequence().take(3).joinToString(",")))
+                }
+                SourceResult.Success(booksFromArray(rows))
             }
         }
     }
 
+    private fun booksFromArray(rows: JSONArray): List<SearchBook> =
+        (0 until rows.length()).mapNotNull { i -> bookFromList(rows.optJSONObject(i)) }
+
     private fun bookFromList(o: JSONObject?): SearchBook? {
         o ?: return null
         val id = o.optString("Id").ifBlank { o.optString("id") }
-        if (id.isBlank()) return null
+        if (id.isBlank() || id == "0") return null
         val title = o.optString("Title").ifBlank { o.optString("title") }
+        if (title.isBlank()) return null
+        val author = o.optString("Author").ifBlank { o.optString("author") }.let { if (it == "null") "" else it }
         return SearchBook(
             id = id,
             sourceId = this.id,
             title = title,
-            author = o.optString("Author").ifBlank { o.optString("author") },
+            author = author.ifBlank { o.optString("UserName").takeIf { it != "null" }.orEmpty() },
             cover = resolveCover(o.optString("Cover").ifBlank { o.optString("cover") }),
             format = "txt",
             language = "中文",
@@ -260,7 +416,7 @@ class LightNovelShelfSource(
     }
 
     private fun resolveCover(raw: String): String? {
-        if (raw.isBlank()) return null
+        if (raw.isBlank() || raw == "null") return null
         if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
         val path = if (raw.startsWith("/")) raw else "/$raw"
         return "https://www.lightnovel.love$path"
@@ -271,12 +427,103 @@ class LightNovelShelfSource(
     override suspend fun getShareUrl(bookId: String): String? =
         if (bookId.matches(Regex("[0-9]{1,12}"))) "https://www.lightnovel.love/novel/$bookId" else null
 
-    override suspend fun getDetail(bookId: String): SourceResult<SearchBook> = withContext(Dispatchers.IO) {
-        if (!isLoggedIn()) return@withContext SourceResult.Error(SourceException.LoginRequired)
-        when (val r = call("GetBookInfo", JSONObject().put("Id", bookId.toLongOrNull() ?: 0L))) {
+    override suspend fun discoverCatalog(resolveDynamic: Boolean): SourceResult<DiscoverCatalog> = withContext(Dispatchers.IO) {
+        val categories = ArrayList<DiscoverNativeCategory>()
+        if (isLoggedIn()) {
+            val r = hubInvoke("GetBookCategories", JSONObject().put("Type", "Novel"))
+            asArray(r)?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val c = arr.optJSONObject(i) ?: continue
+                    val cid = c.optInt("Id", -1)
+                    val label = c.optString("Name").trim()
+                    if (cid <= 0 || label.isBlank()) continue
+                    categories += DiscoverNativeCategory("ln:cat:$cid", label, "分类")
+                }
+            }
+        }
+        SourceResult.Success(
+            DiscoverCatalog(
+                feeds = listOf(
+                    DiscoverFeed("ln:latest", tr("最近更新"), "updates"),
+                    DiscoverFeed("ln:new", tr("最新上架"), "updates"),
+                    DiscoverFeed("ln:hot", tr("人气排行"), "ranking"),
+                ),
+                categories = categories.distinctBy { it.id },
+                dynamicCategories = categories.isEmpty(),
+                declared = true,
+                capabilities = mapOf(
+                    "updates" to listOf("最新"),
+                    "ranking" to listOf("热门"),
+                ),
+            )
+        )
+    }
+
+    override suspend fun discover(query: DiscoverQuery): SourceResult<DiscoverPage> = withContext(Dispatchers.IO) {
+        if (!isLoggedIn()) return@withContext SourceResult.Success(
+            DiscoverPage(supported = false, notice = tr("轻书架需要登录后浏览：请到书源管理登录轻书架账号")))
+        val supportedDims = setOf(DiscoverDimension.UPDATES, DiscoverDimension.RANKING)
+        if (query.dimension !in supportedDims) {
+            return@withContext SourceResult.Success(DiscoverPage(supported = false, notice = tr("轻书架未提供此维度数据")))
+        }
+        val order = when (query.feedId) {
+            "ln:new" -> "new"
+            "ln:hot" -> "view"
+            "ln:latest" -> "latest"
+            else -> if (query.dimension == DiscoverDimension.RANKING) "view" else "latest"
+        }
+        val categoryRaw = query.categoryIds.firstOrNull() ?: query.categoryId
+        // 非法分类不回退成未过滤列表。
+        val categoryId: Int? = categoryRaw?.let { raw ->
+            if (raw.startsWith("ln:cat:")) raw.removePrefix("ln:cat:").toIntOrNull() else raw.toIntOrNull()
+        }
+        if (categoryRaw != null && categoryId == null) {
+            return@withContext SourceResult.Success(DiscoverPage(supported = false, notice = tr("轻书架分类不存在")))
+        }
+        val page = query.page.coerceAtLeast(1)
+        val params = JSONObject()
+            .put("Page", page).put("Size", 24).put("Order", order)
+            .put("IgnoreJapanese", true).put("IgnoreAI", true)
+        if (categoryId != null) params.put("CategoryId", categoryId)
+        when (val r = hubInvoke("GetBookList", params)) {
             is SourceResult.Error -> r
             is SourceResult.Success -> {
-                val book = r.data.optJSONObject("Book") ?: r.data
+                val obj = r.data as? JSONObject
+                val rows = obj?.optJSONArray("Data") ?: (r.data as? JSONArray) ?: JSONArray()
+                val totalPages = obj?.optInt("TotalPages", 0) ?: 0
+                val originLabel = when (query.feedId) {
+                    "ln:new" -> tr("最新上架")
+                    "ln:hot" -> tr("人气排行")
+                    "ln:latest" -> tr("最近更新")
+                    else -> if (query.dimension == DiscoverDimension.RANKING) tr("人气排行") else tr("最近更新")
+                }
+                val entries = (0 until rows.length()).mapNotNull { i ->
+                    val book = bookFromList(rows.optJSONObject(i)) ?: return@mapNotNull null
+                    val raw = rows.optJSONObject(i)
+                    DiscoverEntry(
+                        book = book,
+                        updatedAt = DiscoverEngine.parseDate(raw?.optString("LastUpdatedAt")),
+                        rank = if (order == "view") query.offset + i + 1 else null,
+                        nativeOrder = query.offset + i,
+                        origin = originLabel,
+                        subtitle = raw?.optJSONObject("Category")?.optString("Name")?.takeIf { it.isNotBlank() },
+                        native = true,
+                    )
+                }
+                val hasMore = if (totalPages > 0) page < totalPages else rows.length() >= 24
+                SourceResult.Success(DiscoverPage(entries = entries, hasMore = hasMore, native = true))
+            }
+        }
+    }
+
+    override suspend fun getDetail(bookId: String): SourceResult<SearchBook> = withContext(Dispatchers.IO) {
+        if (!isLoggedIn()) return@withContext SourceResult.Error(SourceException.LoginRequired)
+        when (val r = hubInvoke("GetBookInfo", JSONObject().put("Id", bookId.toLongOrNull() ?: 0L))) {
+            is SourceResult.Error -> r
+            is SourceResult.Success -> {
+                val root = r.data as? JSONObject
+                    ?: return@withContext SourceResult.Error(SourceException.ParseError(tr("轻书架返回格式异常")))
+                val book = root.optJSONObject("Book") ?: root
                 val title = book.optString("Title").ifBlank { book.optString("title") }
                 if (title.isBlank()) return@withContext SourceResult.Error(SourceException.BookNotFound)
                 val intro = Jsoup.parse(book.optString("Introduction")).text()
@@ -291,10 +538,10 @@ class LightNovelShelfSource(
                         description = intro,
                         format = "txt",
                         language = "中文",
-                        novelInfo = com.example.source.NovelInfo(
+                        novelInfo = NovelInfo(
                             synopsis = intro.ifBlank { null },
                             status = null,
-                            category = r.data.optString("SeriesTitle").takeIf { it.isNotBlank() },
+                            category = root.optString("SeriesTitle").takeIf { it.isNotBlank() },
                             latestChapter = book.optString("LastUpdatedChapter").takeIf { it.isNotBlank() },
                             updatedAt = book.optString("LastUpdatedAt").takeIf { it.isNotBlank() && it != "null" },
                             chapterCount = chapters?.length()?.takeIf { it > 0 },
@@ -311,24 +558,26 @@ class LightNovelShelfSource(
 
     override suspend fun getChapters(bookId: String): SourceResult<List<ComicChapter>> = withContext(Dispatchers.IO) {
         if (!isLoggedIn()) return@withContext SourceResult.Error(SourceException.LoginRequired)
-        when (val r = call("GetBookInfo", JSONObject().put("Id", bookId.toLongOrNull() ?: 0L))) {
+        when (val r = hubInvoke("GetBookInfo", JSONObject().put("Id", bookId.toLongOrNull() ?: 0L))) {
             is SourceResult.Error -> r
             is SourceResult.Success -> {
-                val book = r.data.optJSONObject("Book") ?: r.data
+                val root = r.data as? JSONObject
+                    ?: return@withContext SourceResult.Error(SourceException.ParseError(tr("轻书架返回格式异常")))
+                val book = root.optJSONObject("Book") ?: root
                 val arr = book.optJSONArray("Chapters") ?: JSONArray()
                 val list = (0 until arr.length()).mapNotNull { i ->
                     val c = arr.optJSONObject(i) ?: return@mapNotNull null
                     val cid = c.optString("Id")
-                    val sort = c.optString("SortNum").ifBlank { "$i" }
+                    val sort = c.optInt("SortNum", i + 1)
                     val title = c.optString("Title").ifBlank { tr("第 ${i + 1} 章") }
                     ComicChapter(
                         id = "$bookId|$sort|$cid",
                         title = title,
-                        order = sort.toFloatOrNull() ?: i.toFloat(),
+                        order = sort.toFloat(),
                     )
                 }
                 if (list.isEmpty()) SourceResult.Error(SourceException.ParseError(tr("轻书架未返回章节")))
-                else SourceResult.Success(list)
+                else SourceResult.Success(list.sortedBy { it.order })
             }
         }
     }
@@ -344,10 +593,12 @@ class LightNovelShelfSource(
         if (parts.size < 2) return@withContext SourceResult.Error(SourceException.ParseError(tr("无效的轻书架章节")))
         val bid = parts[0].toLongOrNull() ?: 0L
         val sort = parts[1].toIntOrNull() ?: 0
-        when (val r = call("GetNovelContent", JSONObject().put("Bid", bid).put("SortNum", sort))) {
+        when (val r = hubInvoke("GetNovelContent", JSONObject().put("Bid", bid).put("SortNum", sort))) {
             is SourceResult.Error -> r
             is SourceResult.Success -> {
-                val chapter = r.data.optJSONObject("Chapter") ?: r.data
+                val root = r.data as? JSONObject
+                    ?: return@withContext SourceResult.Error(SourceException.ParseError(tr("轻书架返回格式异常")))
+                val chapter = root.optJSONObject("Chapter") ?: root
                 val html = chapter.optString("Content")
                 if (html.isBlank()) return@withContext SourceResult.Error(SourceException.ParseError(tr("轻书架章节内容为空")))
                 val doc = Jsoup.parse(html)
@@ -362,7 +613,7 @@ class LightNovelShelfSource(
 
     // ── 编码辅助 ────────────────────────────────────────────────────────────
 
-    private fun encodeInvocation(invId: String, method: String, params: JSONObject): ByteArray {
+    private fun encodeFrame(invId: String, method: String, params: JSONObject): ByteArray {
         val payload = MsgPack.encode(
             listOf(
                 1,
@@ -382,20 +633,6 @@ class LightNovelShelfSource(
         null, JSONObject.NULL -> null
         is JSONObject -> v.keys().asSequence().associateWith { jsonToAny(v.opt(it)) }
         is JSONArray -> (0 until v.length()).map { jsonToAny(v.opt(it)) }
-        else -> v
-    }
-
-    private fun toJson(v: Any?): JSONObject = when (v) {
-        is JSONObject -> v
-        is Map<*, *> -> JSONObject().also { o -> v.forEach { (k, value) -> o.put(k.toString(), toJsonValue(value)) } }
-        else -> JSONObject()
-    }
-
-    private fun toJsonValue(v: Any?): Any? = when (v) {
-        null -> JSONObject.NULL
-        is Map<*, *> -> JSONObject().also { o -> v.forEach { (k, value) -> o.put(k.toString(), toJsonValue(value)) } }
-        is List<*> -> JSONArray().also { a -> v.forEach { a.put(toJsonValue(it)) } }
-        is ByteArray -> String(v, Charsets.UTF_8)
         else -> v
     }
 
@@ -421,7 +658,7 @@ class LightNovelShelfSource(
     }
 
     private companion object {
-        const val UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 SakiReader/1.3"
+        const val UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 SakiReader/1.4"
     }
 }
 
