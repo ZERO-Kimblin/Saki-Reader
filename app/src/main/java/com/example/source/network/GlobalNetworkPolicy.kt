@@ -5,12 +5,21 @@ import com.example.source.zlibrary.network.ZLibraryDns
 import okhttp3.Authenticator
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
+import java.net.SocketAddress
 import java.net.URI
 
-/** Single snapshot used by every newly built OkHttp client. */
+/**
+ * App-wide network policy.
+ *
+ * Clients are built once and cached for the whole process (sources, Coil image loaders, downloads),
+ * so the proxy and DNS must be resolved dynamically on every connection instead of being frozen
+ * into the builder. Changing proxy mode / DoH / IPv4 preference in settings therefore takes effect
+ * immediately for every existing client, including covers and online reading.
+ */
 object GlobalNetworkPolicy {
     @Volatile private var current = NetworkSettings()
     @Volatile private var appContext: Context? = null
@@ -28,24 +37,24 @@ object GlobalNetworkPolicy {
     fun settings(): NetworkSettings = current
 
     fun apply(builder: OkHttpClient.Builder): OkHttpClient.Builder {
-        val settings = current
-        builder.dns(NetworkDns.dns(settings))
-        when (settings.proxyMode) {
-            ProxyMode.DIRECT -> builder.proxy(Proxy.NO_PROXY)
-            ProxyMode.SYSTEM -> appContext?.let { resolveSystemProxy(it)?.let(builder::proxy) }
-            ProxyMode.HTTP, ProxyMode.SOCKS5 -> {
-                val host = settings.proxyHost.trim()
-                if (host.isNotEmpty() && settings.proxyPort in 1..65535) {
-                    val type = if (settings.proxyMode == ProxyMode.SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP
-                    builder.proxy(Proxy(type, InetSocketAddress(host, settings.proxyPort)))
-                } else builder.proxy(Proxy.NO_PROXY)
-            }
-        }
-        if (settings.proxyUsername.isNotBlank() &&
-            (settings.proxyMode == ProxyMode.HTTP || settings.proxyMode == ProxyMode.SOCKS5)) {
-            val credential = Credentials.basic(settings.proxyUsername, settings.proxyPassword)
-            builder.proxyAuthenticator(Authenticator { _, response -> response.request.newBuilder().header("Proxy-Authorization", credential).build() })
-        }
+        builder.dns(NetworkDns.dynamicDns())
+        // Never pin a concrete Proxy: an explicit proxy set at build time would survive setting
+        // changes. A dynamic ProxySelector is consulted for every single route.
+        builder.proxy(null)
+        builder.proxySelector(object : ProxySelector() {
+            override fun select(uri: URI?): List<Proxy> =
+                listOf(resolveProxy(appContext) ?: Proxy.NO_PROXY)
+
+            override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+        })
+        builder.proxyAuthenticator(Authenticator { _, response ->
+            val settings = current
+            if (settings.proxyUsername.isNotBlank() &&
+                (settings.proxyMode == ProxyMode.HTTP || settings.proxyMode == ProxyMode.SOCKS5)) {
+                val credential = Credentials.basic(settings.proxyUsername, settings.proxyPassword)
+                response.request.newBuilder().header("Proxy-Authorization", credential).build()
+            } else null
+        })
         return builder
     }
 
@@ -55,7 +64,7 @@ object GlobalNetworkPolicy {
         ProxyMode.SYSTEM -> context?.let(::resolveSystemProxy)
         ProxyMode.HTTP, ProxyMode.SOCKS5 -> {
             val host = current.proxyHost.trim()
-            if (host.isEmpty()) null else Proxy(
+            if (host.isEmpty() || current.proxyPort !in 1..65535) null else Proxy(
                 if (current.proxyMode == ProxyMode.SOCKS5) Proxy.Type.SOCKS else Proxy.Type.HTTP,
                 InetSocketAddress(host, current.proxyPort),
             )
@@ -70,6 +79,8 @@ object GlobalNetworkPolicy {
         NetworkDns.clearCaches()
         com.example.source.js.SourceDns.clearCaches()
         ZLibraryDns.INSTANCE.clearCaches()
+        // Drop pooled connections so new proxy/DNS settings apply to the next request.
+        com.example.source.SharedHttpTransport.resetConnections()
     }
 
     private fun resolveSystemProxy(context: Context): Proxy? =

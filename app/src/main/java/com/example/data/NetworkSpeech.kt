@@ -37,7 +37,8 @@ internal data class CustomVoiceService(val url: String, val token: String, val m
 internal data class EdgeVoice(val name: String, val locale: String, val label: String)
 
 internal class NetworkSpeech {
-    private val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS)
+    private val client = com.example.source.network.GlobalNetworkPolicy.apply(OkHttpClient.Builder())
+        .callTimeout(30, TimeUnit.SECONDS)
         .connectTimeout(12, TimeUnit.SECONDS).followRedirects(false).build()
     private val endpoint = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud"
     @Volatile private var clockOffset = 0L

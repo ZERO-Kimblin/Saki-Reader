@@ -228,6 +228,22 @@ class SourceViewModel(
         }
     }
 
+    /**
+     * 从阅读（Legado）书源仓库导入一个或一批书源（Yiove 导入接口返回单个/数组 JSON）。
+     * 返回可直接展示的结果文案，不改动书源管理页自己的 importStatus。
+     */
+    suspend fun importYioveSource(url: String): SourceNotice {
+        val result = SourceImporter.importBatchFromUrl(url)
+        if (result.imported.isEmpty()) {
+            val reason = result.skipped.firstOrNull()?.second ?: "未找到可导入的书源"
+            return SourceNotice(tr("导入失败：") + reason, failed = true)
+        }
+        result.imported.forEach { (source, rawJson) ->
+            sourceManager.registerSource(source, defaultEnabled = true, rawJson = rawJson)
+        }
+        return SourceNotice(buildImportStatus(result), failed = false)
+    }
+
     private fun buildImportStatus(result: SourceImporter.BatchImportResult): String {
         val base = "成功导入 ${result.importedCount} 个书源"
         return if (result.skippedCount > 0) {

@@ -38,13 +38,11 @@ internal class ManagedPublicHtmlClient(
 
     private val homeRef = home.toString()
     private val domain = home.host
-    private val client = (testClient?.newBuilder() ?: OkHttpClient.Builder())
+    private val client = (testClient?.newBuilder() ?: com.example.source.SharedHttpTransport.builder())
         .followRedirects(false)
         .followSslRedirects(false)
         .authenticator(Authenticator.NONE)
-        .proxyAuthenticator(Authenticator.NONE)
         .cookieJar(CookieJar.NO_COOKIES)
-        .proxy(Proxy.NO_PROXY)
         .cache(null)
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {

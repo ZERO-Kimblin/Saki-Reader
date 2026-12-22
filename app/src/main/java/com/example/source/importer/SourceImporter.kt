@@ -360,6 +360,8 @@ object SourceImporter {
         if (searchUrlRaw.isBlank()) {
             return ConvertedSource(null, rawJson, name, "缺少 searchUrl")
         }
+        // Legado 允许 searchUrl 用换行分隔多条搜索线路，取第一条可转换的即可。
+        val searchUrlLines = searchUrlRaw.lines().map { it.trim() }.filter { it.isNotBlank() }
 
         val ruleSearch = parseRuleObject(obj, "ruleSearch") ?: return ConvertedSource(null, rawJson, name, "缺少 ruleSearch")
         val ruleToc = parseRuleObject(obj, "ruleToc") ?: JSONObject()
@@ -392,10 +394,8 @@ object SourceImporter {
             return ConvertedSource(null, rawJson, name, "正文依赖媒体嗅探（sourceRegex），暂不支持")
         }
 
-        val converted = convertLegadoUrl(searchUrlRaw)
-        if (converted == null) {
-            return ConvertedSource(null, rawJson, name, "搜索 URL 含无法转换的 JS 表达式")
-        }
+        val converted = searchUrlLines.firstNotNullOfOrNull { convertLegadoUrl(it) }
+            ?: return ConvertedSource(null, rawJson, name, "搜索 URL 含无法转换的 JS 表达式")
 
         val headers = parseHeaderString(obj.optString("header", ""))
         val charset = converted.charset?.ifBlank { null }

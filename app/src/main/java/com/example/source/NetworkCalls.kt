@@ -39,6 +39,8 @@ internal fun Call.executeWithCancellation(job: Job?):Response {
 internal object SharedHttpTransport {
     private val pool=okhttp3.ConnectionPool(8,5,java.util.concurrent.TimeUnit.MINUTES)
     private val dispatcher=okhttp3.Dispatcher().apply { maxRequests=32; maxRequestsPerHost=4 }
+    /** Called when proxy / DNS settings change: existing keep-alive routes are stale. */
+    fun resetConnections() { runCatching { pool.evictAll() } }
     fun builder():okhttp3.OkHttpClient.Builder=com.example.source.js.AimanhuaTls.applyBuiltinRoots(
         com.example.source.network.GlobalNetworkPolicy.apply(
             okhttp3.OkHttpClient.Builder()

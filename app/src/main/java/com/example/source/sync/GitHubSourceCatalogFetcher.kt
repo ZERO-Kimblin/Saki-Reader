@@ -111,10 +111,9 @@ class GitHubSourceCatalogFetcher internal constructor(
 
     companion object {
         private val sharedClient: Call.Factory by lazy {
-            OkHttpClient.Builder()
+            com.example.source.SharedHttpTransport.builder()
                 .cookieJar(CookieJar.NO_COOKIES)
                 .authenticator(Authenticator.NONE)
-                .proxyAuthenticator(Authenticator.NONE)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)

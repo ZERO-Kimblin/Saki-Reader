@@ -325,6 +325,7 @@ fun SourceManagementScreen(
     val speedProgress by viewModel.speedProgress.collectAsStateWithLifecycle()
     var sortBySpeed by rememberSaveable { mutableStateOf(false) }
     var showBreezeRepo by rememberSaveable { mutableStateOf(false) }
+    var showYioveRepo by rememberSaveable { mutableStateOf(false) }
 
     var showPasteDialog by remember { mutableStateOf(false) }
     var showNetworkDialog by remember { mutableStateOf(false) }
@@ -431,6 +432,15 @@ fun SourceManagementScreen(
         return
     }
 
+    // 阅读（Legado）书源仓库二级页面：Yiove 书源浏览 / 搜索 / 导入
+    if (showYioveRepo) {
+        YioveSourceRepoScreen(
+            onBack = { showYioveRepo = false },
+            onImport = { url -> viewModel.importYioveSource(url) },
+        )
+        return
+    }
+
     // 折叠 / 「展开其余」状态：以组标题为 key，旋转屏幕后保留
     var collapsedGroupKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var expandedGroupKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -530,6 +540,10 @@ fun SourceManagementScreen(
                                 showDebugLog = true
                             }
                         )
+                    }
+
+                    item(key = "yiove_source_repo", span = StaggeredGridItemSpan.FullLine) {
+                        YioveRepoEntryCard(onClick = { showYioveRepo = true })
                     }
 
                     item(key = "venera_targeted_references", span = StaggeredGridItemSpan.FullLine) {

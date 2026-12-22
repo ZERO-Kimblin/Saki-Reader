@@ -57,7 +57,8 @@ class CopyCloudApi(
             "source" to "copy",
         )
 
-        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultClient(): OkHttpClient = com.example.source.network.GlobalNetworkPolicy
+            .apply(OkHttpClient.Builder())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

@@ -51,7 +51,6 @@ object ZLibraryCoverLoader {
                 }
                 chain.proceed(builder.build())
             }
-        SystemProxyResolver.resolve(context)?.let { clientBuilder.proxy(it) }
         return ImageLoader.Builder(context)
             .okHttpClient(clientBuilder.build())
             .crossfade(true)

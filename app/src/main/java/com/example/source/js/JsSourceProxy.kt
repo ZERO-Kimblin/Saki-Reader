@@ -93,7 +93,10 @@ object JsSourceProxy {
 
     /** Learn successful proxy routes so neighbouring pages do not repeat a failed direct attempt. */
     fun failoverClient(context: Context, base: OkHttpClient): OkHttpClient {
-        val builder = base.newBuilder().proxy(Proxy.NO_PROXY)
+        // With a configured proxy keep the dynamic policy selector; forcing NO_PROXY here used
+        // to bypass the proxy for every non-GET request (search/login) and broke reading.
+        val hasConfiguredProxy = com.example.source.network.GlobalNetworkPolicy.resolveProxy(context) != null
+        val builder = if (hasConfiguredProxy) base.newBuilder() else base.newBuilder().proxy(Proxy.NO_PROXY)
         val proxyClient = AtomicReference<Pair<Proxy, OkHttpClient>?>(null)
         val importedClient by lazy { base.newBuilder().restrictImportedComicNetwork().build() }
         // 图床域名被本地 DNS 解析到坏节点时，用已验证边缘 IP 兜底重连
@@ -230,13 +233,10 @@ object JsSourceProxy {
      */
     fun selector(context: Context?): ProxySelector = object : ProxySelector() {
         override fun select(uri: URI?): List<Proxy> {
-            val viaProxy = if (uri?.scheme.equals("http", true) ||
-                uri?.scheme.equals("https", true)
-            ) context?.let { cachedSystemProxy(it) } else null
-            if (viaProxy != null) return listOf(viaProxy)
-            // 与未挂本 selector 时的默认行为保持一致
-            return runCatching { ProxySelector.getDefault()?.select(uri) }.getOrNull()
-                ?: listOf(Proxy.NO_PROXY)
+            if (!uri?.scheme.equals("http", true) && !uri?.scheme.equals("https", true))
+                return listOf(Proxy.NO_PROXY)
+            // Follow the app's proxy mode dynamically (SYSTEM / DIRECT / HTTP / SOCKS5).
+            return listOf(com.example.source.network.GlobalNetworkPolicy.resolveProxy(context) ?: Proxy.NO_PROXY)
         }
 
         override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {}

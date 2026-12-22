@@ -25,8 +25,17 @@ internal object NetworkDns {
         DirectRouteRegistry.addInvalidationListener { clearCaches() }
     }
 
+    /** DNS that always follows the latest [GlobalNetworkPolicy] settings (cached clients stay fresh). */
+    fun dynamicDns(): Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            lookup(GlobalNetworkPolicy.settings(), hostname)
+    }
+
     fun dns(settings: NetworkSettings): Dns = object : Dns {
-        override fun lookup(hostname: String): List<InetAddress> {
+        override fun lookup(hostname: String): List<InetAddress> = lookup(settings, hostname)
+    }
+
+    private fun lookup(settings: NetworkSettings, hostname: String): List<InetAddress> {
             val host = DirectRouteRegistry.normalizeHost(hostname)
             val explicitProxy = settings.proxyMode == ProxyMode.HTTP || settings.proxyMode == ProxyMode.SOCKS5
             val route = if (explicitProxy) null else DirectRouteRegistry.match(host)
@@ -47,7 +56,6 @@ internal object NetworkDns {
             val ttl = if (settings.dohEnabled) 5 * 60_000L else 60_000L
             cache[cacheKey] = Entry(System.currentTimeMillis() + ttl, ordered)
             return ordered
-        }
     }
 
     private fun orderAddresses(addresses: List<InetAddress>, preferIpv4: Boolean): List<InetAddress> =

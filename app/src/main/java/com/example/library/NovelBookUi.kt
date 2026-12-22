@@ -421,14 +421,17 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
                         Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (catalogOnly && onOpenCatalog != null) {
-                            if (book.sourceId == "fanqie") {
+                        // 在线阅读优先：支持章节式在线文本的源（轻书架 / Novelia / 轻之文库 / 阅读书源等）
+                        // 直接给出「在线阅读」主按钮，进入在线目录后按章加载，无需先整本下载。
+                        if (onOpenCatalog != null) {
+                            if (catalogOnly && book.sourceId == "fanqie") {
                                 Text(tr("番茄当前仅支持在原站阅读，暂不支持下载"),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            WenkuTextButton(tr("查看在线目录"), { forward(onOpenCatalog) }, Modifier.fillMaxWidth(),
+                            WenkuTextButton(tr("在线阅读"), { forward(onOpenCatalog) }, Modifier.fillMaxWidth(),
                                 selected = true, enabled = !loading, wenkuSymbol = WenkuSymbol.Book)
-                        } else {
+                        }
+                        if (!catalogOnly) {
                             if (DownloadWorker.isChapterPackedNovel(book.sourceId) &&
                                 state !is DownloadState.Downloading && state !is DownloadState.Pending &&
                                 state !is DownloadState.Paused && !(state is DownloadState.Success && hasLocal)) {
@@ -451,7 +454,7 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
                             is DownloadState.Success -> WenkuTextButton(
                                 if (hasLocal) tr("打开书架里的小说") else tr("整本下载到书架"),
                                 if (hasLocal) read else download,
-                                Modifier.fillMaxWidth(), selected = true,
+                                Modifier.fillMaxWidth(), selected = onOpenCatalog == null,
                                 wenkuSymbol = if (hasLocal) WenkuSymbol.Book else WenkuSymbol.Download,
                             )
                             else -> {
@@ -461,7 +464,7 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
                                 WenkuTextButton(
                                     if (state is DownloadState.Error) tr("重试整本下载") else tr("整本下载到书架"),
                                     download,
-                                    Modifier.fillMaxWidth(), selected = true, enabled = !loading,
+                                    Modifier.fillMaxWidth(), selected = onOpenCatalog == null, enabled = !loading,
                                     wenkuSymbol = if (state is DownloadState.Error) WenkuSymbol.Refresh else WenkuSymbol.Download,
                                 )
                                 if (state is DownloadState.Error) {
@@ -476,14 +479,12 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
                                     }
                                 }
                             }
-                        }
-                        if (!catalogOnly && onOpenCatalog != null) {
-                            WenkuTextButton(tr("查看在线目录"), { forward(onOpenCatalog) }, Modifier.fillMaxWidth(),
-                                enabled = !loading, wenkuSymbol = WenkuSymbol.Book)
-                        }
-                        if (hasLocal && (catalogOnly || state !is DownloadState.Success)) {
+                            }
+                            if (hasLocal && state !is DownloadState.Success) {
+                                WenkuTextButton(tr("阅读已下载版本"), read, Modifier.fillMaxWidth(), wenkuSymbol = WenkuSymbol.Book)
+                            }
+                        } else if (hasLocal) {
                             WenkuTextButton(tr("阅读已下载版本"), read, Modifier.fillMaxWidth(), wenkuSymbol = WenkuSymbol.Book)
-                        }
                         }
                         if (NovelComments.isSupported(book.sourceId)) {
                             WenkuTextButton(

@@ -327,6 +327,8 @@ class LibraryViewModel private constructor(
                 sourceManager.registerSource(com.example.source.impl.CopyMangaNovelSource(application))
                 // Saki Reader：轻书架（lightnovel.love）在线阅读源（账号登录 + SignalR 接口）
                 sourceManager.registerSource(com.example.source.impl.LightNovelShelfSource(application))
+                // Saki Reader：哔哩轻小说在线阅读源（参考 LightNovelReader linovelib 插件：卷册目录、分页合并、插画）
+                sourceManager.registerSource(com.example.source.impl.LinovelibSource(application))
 
                 // 一次性清理上一版内置的社区漫画源（comic_* 自定义书源）
                 if (prefs.hasImportedCommunityComics) {
@@ -471,17 +473,26 @@ class LibraryViewModel private constructor(
                         val shouldCache = book?.sourceId?.let(registry::cacheToken) == rule
                         if (shouldCache) rememberNovelPage(page, chapter.id)
                         _onlineNovelChapter.value = pending.copy(page = page, loading = false)
-                        // Do not visit external chapters or prefetch a second large illustrated volume.
-                        val next = chapters.getOrNull(index + 1)
-                        if (shouldCache && index >= 0 && next != null && !next.external && next.id !in _novelPages.value &&
-                            page.text.length < 100_000 && page.blocks.none { it.imageUrl != null }) {
+                        // 参考轻书架 Flutter 的章节窗口：以当前章为中心预渲染前后相邻章节，
+                        // 让翻页/滚动跨章尽量无缝；窗口之外的缓存由 rememberNovelPage 自动释放。
+                        val neighbours = if (shouldCache && index >= 0 && page.text.length < 100_000 &&
+                            page.blocks.count { it.imageUrl != null } < 40) {
+                            listOfNotNull(chapters.getOrNull(index + 1), chapters.getOrNull(index - 1))
+                                .filter { !it.external && it.id !in _novelPages.value && it.id != chapter.id }
+                        } else emptyList()
+                        if (neighbours.isNotEmpty()) {
                             novelPrefetchJob = viewModelScope.launch {
                                 try {
                                     kotlinx.coroutines.delay(350)
-                                    val ahead = withContext(Dispatchers.IO) { source.getChapterContent(next.id) }
-                                    if (request == novelRequestSeq && ahead is SourceResult.Success &&
-                                        book?.sourceId?.let(registry::cacheToken) == rule) {
-                                        rememberNovelPage(OnlineNovelPage(next, ahead.data.text, 1, ahead.data.blocks), chapter.id)
+                                    for (neighbour in neighbours) {
+                                        if (request != novelRequestSeq) break
+                                        val ahead = withContext(Dispatchers.IO) { source.getChapterContent(neighbour.id) }
+                                        if (request != novelRequestSeq || ahead !is SourceResult.Success ||
+                                            book?.sourceId?.let(registry::cacheToken) != rule) break
+                                        rememberNovelPage(OnlineNovelPage(neighbour, ahead.data.text,
+                                            if (neighbour.id == chapters.getOrNull(index + 1)?.id) 1 else -1,
+                                            ahead.data.blocks), chapter.id)
+                                        kotlinx.coroutines.delay(120)
                                     }
                                 } catch (e: CancellationException) { throw e }
                                 catch (_: Exception) { /* A speculative failure must never replace the current text. */ }

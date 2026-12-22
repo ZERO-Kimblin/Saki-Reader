@@ -35,10 +35,10 @@ internal class ManagedNativeNovelTransport(
     testClient: OkHttpClient? = null,
     private val userAgent: String = DEFAULT_USER_AGENT,
 ) {
-    private val client = (testClient?.newBuilder() ?: OkHttpClient.Builder())
+    private val client = (testClient?.newBuilder() ?: com.example.source.SharedHttpTransport.builder())
         .followRedirects(false).followSslRedirects(false)
-        .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
-        .cookieJar(CookieJar.NO_COOKIES).proxy(Proxy.NO_PROXY).cache(null)
+        .authenticator(Authenticator.NONE)
+        .cookieJar(CookieJar.NO_COOKIES).cache(null)
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 if (hostname !in hosts) throw UnknownHostException("Unexpected native novel host")
