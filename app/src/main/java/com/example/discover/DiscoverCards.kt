@@ -87,7 +87,7 @@ internal fun DiscoverCard(work: DiscoverWork, dimension: DiscoverDimension, layo
     val schemePrimary = MaterialTheme.colorScheme.primary
     val cardTint = remember(schemeSurface, schemePrimary, tweaks.tintMix, tweaks.cardAlpha) {
         lerp(schemeSurface, schemePrimary, tweaks.tintMix)
-            .copy(alpha = (0.84f * tweaks.cardAlpha).coerceIn(0.35f, 0.95f))
+            .copy(alpha = (0.84f * tweaks.cardAlpha).coerceIn(0.08f, 0.96f))
     }
     val cardGlass = rememberCrystalSurface(
         shape = shape,

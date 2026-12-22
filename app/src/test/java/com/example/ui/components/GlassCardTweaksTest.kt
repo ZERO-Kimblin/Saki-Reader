@@ -45,6 +45,55 @@ class GlassCardTweaksTest {
         GlassKitCard(modifier) { }
     }
 
+    @Test fun fallbackGlassRespondsToCornerTintOpacityAndBlurRadius() {
+        val settings = mutableStateOf(CardTweaks(cornerRadiusDp = 2f, tintMix = 0f, cardAlpha = 1f, blurRadiusDp = 8f))
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Color.Red, surface = Color.White)) {
+                CompositionLocalProvider(
+                    LocalRenderQuality provides RenderQuality.HIGH,
+                    LocalCardTweaks provides settings.value
+                ) {
+                    Box(Modifier.size(110.dp).background(Color.Blue).testTag("fallback_sample"), contentAlignment = Alignment.Center) {
+                        GlassCard(Modifier.size(100.dp)) { }
+                    }
+                }
+            }
+        }
+        val base = fallbackPixels()
+        // Corner radius: 2dp → 40dp reveals the blue background at the old corner pixel.
+        compose.runOnIdle { settings.value = settings.value.copy(cornerRadiusDp = 40f) }
+        val round = fallbackPixels()
+        assertTrue(base.second.red > .15f)
+        assertTrue(round.second.red < .05f && round.second.blue > .9f)
+        // Tint + opacity: primary colour mix and lower alpha both reach the centre pixel.
+        compose.runOnIdle { settings.value = settings.value.copy(tintMix = .3f, cardAlpha = .45f) }
+        val tinted = fallbackPixels()
+        assertTrue(tinted.first.green < base.first.green - .05f)
+        // Blur radius adds a visible frosted veil even without a realtime backdrop.
+        compose.runOnIdle { settings.value = settings.value.copy(blurRadiusDp = 40f) }
+        val frosted = fallbackPixels()
+        assertTrue(frosted.first.red > tinted.first.red + .01f || frosted.first.green > tinted.first.green + .01f)
+    }
+
+    private fun fallbackPixels(): Pair<Color, Color> {
+        val file = File.createTempFile("saki-card-fallback", ".png")
+        try {
+            compose.onNodeWithTag("fallback_sample").captureRoboImage(
+                file.absolutePath,
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
+            )
+            val bitmap = requireNotNull(BitmapFactory.decodeFile(file.absolutePath))
+            try {
+                return Color(bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)) to
+                    Color(bitmap.getPixel(bitmap.width * 7 / 100, bitmap.height * 7 / 100))
+            } finally {
+                bitmap.recycle()
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     private fun verifyMinimalCard(card: @Composable (Modifier) -> Unit) {
         val settings = mutableStateOf(CardTweaks(cornerRadiusDp = 2f, tintMix = 0f))
         compose.setContent {

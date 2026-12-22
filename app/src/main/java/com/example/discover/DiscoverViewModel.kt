@@ -45,6 +45,9 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
     private val slots = Semaphore(20)
     private val directorySlots = Semaphore(20)
     private var handledRefreshRequest = 0
+    // Monotonic load generation: a force refresh reuses the same cacheKey string, so the
+    // key alone cannot tell a cancelled fetch apart from the request that replaced it.
+    private var loadAttempt = 0L
     fun consumeRefreshRequest(request: Int): Boolean {
         if (request <= handledRefreshRequest) return false
         handledRefreshRequest = request
@@ -53,7 +56,6 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
     private data class Session(val state: DiscoverState, val pages: Map<String, Int>, val cursors: Map<String, String?>,
         val history: Map<String, Set<String>>, val progress: Map<String, Int>, val windowOffsets: Map<String, Int>)
     private val sessions = LinkedHashMap<String, Session>(16, .75f, true)
-    private val refreshTimes = mutableMapOf<String, Long>()
     private class Provider(val source: BookSource, val token: String?) {
         fun sameAs(other: Provider?) = other != null && other.source === source && other.token == token
     }
@@ -263,7 +265,10 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
             cursorHistory.putAll(session.history.mapValues { it.value.toMutableSet() })
             _state.value = session.state.copy(catalogs = catalogs.toMap())
             val missing = sources.filter { it.id !in pages && it.id !in session.state.errors }
-            if (missing.isNotEmpty()) job = viewModelScope.launch { fetch(missing, append = true) }
+            if (missing.isNotEmpty()) {
+                val attempt = ++loadAttempt
+                job = viewModelScope.launch { fetch(missing, append = true, attempt = attempt) }
+            }
             return
         }
         val previousRows = session?.state?.entries.orEmpty()
@@ -271,11 +276,20 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
         val key = diskCacheKey
         val generation = store.generation
         val owners = providers.values.toList()
+        val attempt = ++loadAttempt
         job = viewModelScope.launch {
             val now = System.currentTimeMillis()
             val start = if (dimension == DiscoverDimension.UPDATES && feedId == null && categoryId == null) DiscoverEngine.rangeStart(range, now) else null
-            val snapshot = if (!sameKeyReplacement && store.flag("cache")) withContext(Dispatchers.IO) { store.readPage(key) } else null
-            if (owners.any { !isCurrent(it) }) return@launch
+            val snapshot = if (!sameKeyReplacement && store.flag("cache")) try {
+                withContext(Dispatchers.IO) { store.readPage(key) }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null } else null
+            if (attempt != loadAttempt || owners.any { !isCurrent(it) }) {
+                // The provider changed (or a newer load superseded this one) while the
+                // cached page was being read. Drop the bootstrap instead of leaving
+                // loading=true with no request to clear it.
+                if (attempt == loadAttempt && cacheKey == nextKey) _state.update { it.copy(loading = false) }
+                return@launch
+            }
             val saved = snapshot?.takeIf { generation == store.generation }?.entries.orEmpty()
             val cached = previousRows.ifEmpty { saved }.filter { e -> sources.any { it.id == e.book.sourceId } &&
                 (start == null || (e.updatedAt != null && e.updatedAt >= start && e.updatedAt <= now)) }
@@ -286,10 +300,21 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
                 return@launch
             }
             _state.value = DiscoverState(entries = cached, cached = cached.isNotEmpty(), loading = true, catalogs = catalogs.toMap())
-            fetch(sources, append = false, generation = generation)
+            fetch(sources, append = false, generation = generation, attempt = attempt)
+        }.also { bootstrap ->
+            bootstrap.invokeOnCompletion { cause ->
+                if (cause != null && cause !is CancellationException && attempt == loadAttempt && cacheKey == nextKey) {
+                    _state.update { it.copy(loading = false) }
+                    rememberSession()
+                }
+            }
         }
     }
+    private val refreshTimes = mutableMapOf<String, Long>()
     fun refresh() {
+        // Recomposition and repeated gestures must not cancel an active load; if a request
+        // is already running the pull indicator is already bound to state.loading and will
+        // clear when that request converges.
         if (job?.isActive == true) return
         val now = System.currentTimeMillis()
         if (now - (refreshTimes[cacheKey] ?: 0L) < 3000) return
@@ -300,16 +325,18 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
         if (_state.value.loading || _state.value.more.isEmpty()) return
         val targets = sources.filter { it.id in _state.value.more && it.id !in _state.value.errors }
         if (targets.isEmpty()) return
-        job = viewModelScope.launch { fetch(targets, append = true) }
+        val attempt = ++loadAttempt
+        job = viewModelScope.launch { fetch(targets, append = true, attempt = attempt) }
     }
     fun retry() {
         if (_state.value.loading) return
         val targets = sources.filter { it.id in _state.value.errors }
         if (targets.isEmpty()) return
-        job = viewModelScope.launch { fetch(targets, append = true) }
+        val attempt = ++loadAttempt
+        job = viewModelScope.launch { fetch(targets, append = true, attempt = attempt) }
     }
     private suspend fun fetch(
-        targets: List<BookSource>, append: Boolean, generation: Long = store.generation
+        targets: List<BookSource>, append: Boolean, generation: Long = store.generation, attempt: Long = loadAttempt
     ) = coroutineScope {
         val key = cacheKey
         val requested = query
@@ -319,64 +346,76 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
             requested.categoryId == null) DiscoverEngine.rangeStart(requested.range, now) else null
         _state.update { it.copy(loading = true) }
         val completed = Channel<Triple<String, Int, SourceResult<DiscoverPage>>>(Channel.UNLIMITED)
+        try {
         targets.forEach { source -> launch {
             val page = (pages[source.id] ?: 0) + 1
-            val provider = owners.getValue(source.id)
-            val result = try {
-                val picks = selectedSource == "aggregate" &&
-                    requested.feedId == "native" && requested.categoryId == null
-                // A named chart or recommendation stays the selected list. Standard genre
-                // chips filter that list locally instead of swapping in a category page.
-                // MangaDex natively combines tag IDs with its own ranking/updates API.
-                val keepList = partition == DiscoverPartition.COMIC && source.id != "mangadex" && (picks ||
-                    (requested.feedId != null && requested.feedId != "native") ||
-                    (requested.feedId == null && requested.dimension == DiscoverDimension.RANKING))
-                val dynamic = (!keepList && requested.standardCategories.isNotEmpty()) ||
-                    requested.categoryId?.startsWith("dynamic:") == true
-                if (!provider.sameAs(catalogOwners[source.id]) || (dynamic && source.id !in dynamicResolved && catalogs[source.id]?.dynamicCategories == true)) {
-                    val directory = directorySlots.withPermit { catalogFor(source, dynamic, provider) }
-                    // A failed category resolution cannot be replaced with the default feed.
-                    if (dynamic && directory is SourceResult.Error) throw directory.exception
+            var result: SourceResult<DiscoverPage> =
+                SourceResult.Error(SourceException.Unknown(tr("加载失败")))
+            try {
+                val provider = owners.getValue(source.id)
+                result = try {
+                    val picks = selectedSource == "aggregate" &&
+                        requested.feedId == "native" && requested.categoryId == null
+                    // A named chart or recommendation stays the selected list. Standard genre
+                    // chips filter that list locally instead of swapping in a category page.
+                    // MangaDex natively combines tag IDs with its own ranking/updates API.
+                    val keepList = partition == DiscoverPartition.COMIC && source.id != "mangadex" && (picks ||
+                        (requested.feedId != null && requested.feedId != "native") ||
+                        (requested.feedId == null && requested.dimension == DiscoverDimension.RANKING))
+                    val dynamic = (!keepList && requested.standardCategories.isNotEmpty()) ||
+                        requested.categoryId?.startsWith("dynamic:") == true
+                    if (!provider.sameAs(catalogOwners[source.id]) || (dynamic && source.id !in dynamicResolved && catalogs[source.id]?.dynamicCategories == true)) {
+                        val directory = directorySlots.withPermit { catalogFor(source, dynamic, provider) }
+                        // A failed category resolution cannot be replaced with the default feed.
+                        if (dynamic && directory is SourceResult.Error) throw directory.exception
+                    }
+                    val catalog = catalogs[source.id]
+                    val routes = if (!keepList && requested.categoryId == null)
+                        catalog?.routes(requested.standardCategories).orEmpty() else emptyList()
+                    val adapter = discoveryProvider(source)
+                    val repoNative = adapter is ManagedPublicAdapterSource && requested.feedId == "native" &&
+                        requested.categoryId == null
+                    val repoPicks = picks && repoNative
+                    val recommended = catalog?.feeds?.firstOrNull { it.kind == "recommend" }
+                    val feed = when {
+                        picks && source is JsComicSource -> "recommend"
+                        picks && recommended != null -> recommended.id
+                        repoNative && !repoPicks -> catalog?.feeds?.firstOrNull()?.id ?: requested.feedId
+                        else -> requested.feedId
+                    }
+                    // Most sites have one latest list. The aggregate date controls can
+                    // use that list when the source provides trustworthy update times.
+                    val requestRange = if (windowStart != null && catalog?.declared == true &&
+                        (selectedSource == "aggregate" || catalog.dated) &&
+                        requested.range !in catalog.capabilities["updates"].orEmpty()) "最新" else requested.range
+                    if (repoPicks && recommended == null)
+                        SourceResult.Success(DiscoverPage(supported = false, catalog = catalog, notice = tr("该站未提供独立推荐")))
+                    else if (picks && catalog?.declared == true && catalog.feeds.isNotEmpty() &&
+                        catalog.feeds.none { it.kind == "recommend" || it.kind == null })
+                        SourceResult.Success(DiscoverPage(supported = false, catalog = catalog, notice = tr("该站未提供独立推荐")))
+                    else if (requested.feedId == null && requested.categoryId == null && catalog?.supports(requested.dimension, requestRange) == false &&
+                        (catalog.explicit || (catalog.feeds.isEmpty() && catalog.categories.isEmpty() && catalog.capabilities.isNotEmpty())))
+                        SourceResult.Success(DiscoverPage(supported = false, catalog = catalog))
+                    else slots.withPermit { withTimeout(50_000) {
+                        val offset = if (windowStart != null) windowOffsets[source.id] ?: 0
+                            else if (append) _state.value.entries.count { it.book.sourceId == source.id } else 0
+                        adapter.discover(requested.copy(range = requestRange, page = page, feedId = feed, cursor = cursors[source.id],
+                            categoryIds = routes, offset = offset))
+                    } }
                 }
-                val catalog = catalogs[source.id]
-                val routes = if (!keepList && requested.categoryId == null)
-                    catalog?.routes(requested.standardCategories).orEmpty() else emptyList()
-                val adapter = discoveryProvider(source)
-                val repoNative = adapter is ManagedPublicAdapterSource && requested.feedId == "native" &&
-                    requested.categoryId == null
-                val repoPicks = picks && repoNative
-                val recommended = catalog?.feeds?.firstOrNull { it.kind == "recommend" }
-                val feed = when {
-                    picks && source is JsComicSource -> "recommend"
-                    picks && recommended != null -> recommended.id
-                    repoNative && !repoPicks -> catalog?.feeds?.firstOrNull()?.id ?: requested.feedId
-                    else -> requested.feedId
-                }
-                // Most sites have one latest list. The aggregate date controls can
-                // use that list when the source provides trustworthy update times.
-                val requestRange = if (windowStart != null && catalog?.declared == true &&
-                    (selectedSource == "aggregate" || catalog.dated) &&
-                    requested.range !in catalog.capabilities["updates"].orEmpty()) "最新" else requested.range
-                if (repoPicks && recommended == null)
-                    SourceResult.Success(DiscoverPage(supported = false, catalog = catalog, notice = tr("该站未提供独立推荐")))
-                else if (picks && catalog?.declared == true && catalog.feeds.isNotEmpty() &&
-                    catalog.feeds.none { it.kind == "recommend" || it.kind == null })
-                    SourceResult.Success(DiscoverPage(supported = false, catalog = catalog, notice = tr("该站未提供独立推荐")))
-                else if (requested.feedId == null && requested.categoryId == null && catalog?.supports(requested.dimension, requestRange) == false &&
-                    (catalog.explicit || (catalog.feeds.isEmpty() && catalog.categories.isEmpty() && catalog.capabilities.isNotEmpty())))
-                    SourceResult.Success(DiscoverPage(supported = false, catalog = catalog))
-                else slots.withPermit { withTimeout(50_000) {
-                    val offset = if (windowStart != null) windowOffsets[source.id] ?: 0
-                        else if (append) _state.value.entries.count { it.book.sourceId == source.id } else 0
-                    adapter.discover(requested.copy(range = requestRange, page = page, feedId = feed, cursor = cursors[source.id],
-                        categoryIds = routes, offset = offset))
-                } }
+                    catch (_: TimeoutCancellationException) { SourceResult.Error(SourceException.NetworkError(tr("连接较慢，请稍后重试"))) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: SourceException) { SourceResult.Error(e) }
+                    catch (e: Exception) { SourceResult.Error(SourceException.Unknown(e.message ?: "网络异常", e)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result = SourceResult.Error(SourceException.Unknown(e.message ?: tr("加载失败"), e))
+            } finally {
+                // Every target must signal completion, even if its provider lookup or
+                // rule failed, otherwise the collector below would wait forever.
+                completed.trySend(Triple(source.id, page, result))
             }
-                catch (_: TimeoutCancellationException) { SourceResult.Error(SourceException.NetworkError(tr("连接较慢，请稍后重试"))) }
-                catch (e: CancellationException) { throw e }
-                catch (e: SourceException) { SourceResult.Error(e) }
-                catch (e: Exception) { SourceResult.Error(SourceException.Unknown(e.message ?: "网络异常", e)) }
-            completed.send(Triple(source.id, page, result))
         } }
         // Publish each completed source independently: one unavailable site cannot block the rest.
         val errors = if (append) _state.value.errors.toMutableMap() else mutableMapOf()
@@ -389,7 +428,7 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
             val (id, page, result) = completed.receive()
             val receivedAt = System.currentTimeMillis()
             ensureActive()
-            if (key != cacheKey || owners.values.any { !isCurrent(it) }) return@coroutineScope
+            if (key != cacheKey || attempt != loadAttempt || owners.values.any { !isCurrent(it) }) return@coroutineScope
             when (result) {
                 is SourceResult.Success -> {
                     pages[id] = page
@@ -434,10 +473,16 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
                 enrich(source, candidates, key, generation)
             }
         }
-        completed.close()
-        _state.update { it.copy(loading = false) }
-        rememberSession()
-        persistCurrentPage(generation)
+        } finally {
+            // A cancelled, replaced or early-returning fetch must still release the pull
+            // indicator for its own generation. A newer configure() owns its own loading.
+            completed.close()
+            if (key == cacheKey && attempt == loadAttempt) {
+                _state.update { it.copy(loading = false) }
+                rememberSession()
+                withContext(NonCancellable) { runCatching { persistCurrentPage(generation) } }
+            }
+        }
     }
 
     private suspend fun persistCurrentPage(generation: Long) {

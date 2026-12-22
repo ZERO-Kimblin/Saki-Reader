@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.4.7（Saki Reader · Liquid Glass 3.1）
+
+- **修复下拉刷新指示器配色与卡死**：发现页下拉刷新改用 `PullToRefreshDefaults.Indicator` 并明确绑定 `MaterialTheme.colorScheme.surface` / `primary`，与 App 主题一致；刷新按钮加载时同步高亮为 `primary`。刷新状态统一以 `pixivDisplayLoading` 为准，`DiscoverViewModel` 引入加载代数 `loadAttempt`，在缓存读取异常、协程被替换、目标源失败或取消时都会在 `finally` / 完成回调里复位 `loading`，每个源协程也用 `try/finally` 保证结果必达，不再出现指示器常驻或永久转圈；Pixiv 历史榜单缺少参数时同样清零加载态。
+- **Yiove 书源自动添加剔除不可导入源**：整页导入接口与列表接口顺序/组成不一致，改为按 URL 规范化对齐并过滤失效源（`is_valid=false`）、有声/影视/WebView/嗅探/缺规则源，同站点去重；整页接口漏掉的列表源会再走单源接口 `/import/book-source/{id}` 补验，可导入才补进批量 JSON，否则在列表上标注不可导入原因。`importYioveJson` 兜底再次过滤并去重后注册，自动导入数量与实际新增一致。
+- **修复「自定义卡片参数还是没反应」**：`rememberCrystalSurface` 真玻璃路径解除 tint alpha 的 0.34–0.68 强钳制（改为 0.06–0.96），卡片不透明度/主题色叠加滑条在高区间也能生效，并让磨砂霜层随模糊半径变化；无采样源的降级路径同样让 tint 颜色与透明度生效并叠加随半径变化的霜层；发现卡片 `cardTint` 透明度下限由 0.35 放宽到 0.08，圆角/模糊/着色/透明度/倾斜/透视/压力参数在降级与真玻璃两条路径都能看到变化。
+- 补充 `YiovePreviewFilterTest`（URL 对齐、失效源剔除、去重、缺规则标记）与 `GlassCardTweaksTest` 降级玻璃响应圆角/着色/不透明度/模糊半径的回归测试。
+
 ## 1.4.6（Saki Reader · Liquid Glass 3.1）
 
 - **修复「玻璃调了没用」的根因**：`rememberCrystalSurface` 此前完全忽略 `source` / `blur` 参数，所有玻璃表面（卡片、搜索栏、底栏、按钮）都退化为实色面板。现改为 KMPLiquidGlass `drawBackdrop` 真实背景采样 + 高斯模糊 + 提饱和 + 半透明着色（alpha 钳制 0.34–0.68）+ 暖白描边；无采样源/低版本/低画质/高对比度时走实色降级。

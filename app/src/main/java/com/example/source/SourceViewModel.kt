@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.source.importer.SourceImporter
+import com.example.source.impl.JsonBookSource
 import com.example.source.js.JsSourceRepo
 import com.example.source.js.ImportedComicSources
 import com.example.source.js.JsComicSource
@@ -246,15 +247,29 @@ class SourceViewModel(
 
     /** 导入书源仓库已经判定为兼容的纯规则源，避免重复网络请求和 JS 源误报。 */
     suspend fun importYioveJson(json: String): SourceNotice {
-        val result = SourceImporter.importBatchFromJsonString(json)
-        if (result.imported.isEmpty()) {
+        // 兜底再过滤一次：即使调用方传入了整页原始 JSON，也绝不把 WebView/有声/影视/
+        // 缺规则的源“自动添加”进书源列表。
+        val (compatible, _) = SourceImporter.compatibleSourcesJson(json)
+        if (compatible.isBlank() || compatible == "[]") {
+            return SourceNotice(tr("导入失败：没有可导入的书源"), failed = true)
+        }
+        val result = SourceImporter.importBatchFromJsonString(compatible)
+        // 同站点重复条目注册时会互相覆盖（id 相同），先按 id 去重再统计/注册，
+        // 这样自动添加的数量与实际新增的书源一致。
+        val unique = LinkedHashMap<String, Pair<JsonBookSource, String>>()
+        result.imported.forEach { (source, rawJson) -> unique.putIfAbsent(source.id, source to rawJson) }
+        if (unique.isEmpty()) {
             val reason = result.skipped.firstOrNull()?.second ?: "未找到可导入的书源"
             return SourceNotice(tr("导入失败：") + reason, failed = true)
         }
-        result.imported.forEach { (source, rawJson) ->
+        unique.values.forEach { (source, rawJson) ->
             sourceManager.registerSource(source, defaultEnabled = true, rawJson = rawJson)
         }
-        return SourceNotice(buildImportStatus(result), failed = false)
+        val base = "成功导入 ${unique.size} 个书源"
+        val notice = if (result.skippedCount > 0) {
+            "$base，跳过 ${result.skippedCount} 个（${result.skipped.first().second}）"
+        } else base
+        return SourceNotice(notice, failed = false)
     }
 
     private fun buildImportStatus(result: SourceImporter.BatchImportResult): String {

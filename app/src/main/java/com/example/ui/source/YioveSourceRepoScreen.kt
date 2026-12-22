@@ -86,6 +86,7 @@ fun YioveSourceRepoScreen(
     LaunchedEffect(activeQuery, page, reload) {
         loading = true
         error = null
+        preview = null
         val result = if (activeQuery.isBlank()) YioveSourceApi.page(page) else YioveSourceApi.search(activeQuery, page)
         result.onSuccess {
             items = it.items
@@ -95,8 +96,12 @@ fun YioveSourceRepoScreen(
             items = emptyList()
             error = it.message ?: tr("书源仓库连接失败")
         }
-        if (items.isNotEmpty()) {
-            preview = YioveSourceApi.preview(page, YioveSourceApi.PAGE_SIZE, activeQuery.ifBlank { null }).getOrNull()
+        val pageItems = result.getOrNull()?.items.orEmpty()
+        if (pageItems.isNotEmpty()) {
+            // Align by source URL: the bulk import endpoint drops unavailable sources and
+            // shifts the page, so index alignment would show the wrong compatibility and
+            // auto-import sources that are not even on this page.
+            preview = YioveSourceApi.preview(page, YioveSourceApi.PAGE_SIZE, activeQuery.ifBlank { null }, pageItems).getOrNull()
         } else {
             preview = null
         }
@@ -222,9 +227,12 @@ fun YioveSourceRepoScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                    itemsIndexed(items, key = { index, item -> "${item.id}#$index" }) { index, item ->
                         val compatibility = preview?.items?.getOrNull(index)
-                            ?: preview?.items?.firstOrNull { it.name == item.name || it.name in item.name || item.name in it.name }
+                            ?: preview?.items?.firstOrNull {
+                                it.normalizedUrl.isNotBlank() &&
+                                    it.normalizedUrl == YioveSourceApi.normalizeUrl(item.url)
+                            }
                         YioveSourceCard(
                             item = item,
                             compatibility = compatibility,

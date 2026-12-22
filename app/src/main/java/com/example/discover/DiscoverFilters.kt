@@ -67,7 +67,8 @@ internal fun DiscoverFilters(tabs: List<Pair<String, Boolean>>, onTab: (Int) -> 
                     selected = directoryOpen, compact = true, wenkuSymbol = WenkuSymbol.Contents,
                     glassBlur = com.example.ui.components.LocalCardTweaks.current.blurRadiusDp.dp)
                 PullOutIconButton(icon = Icons.Outlined.Refresh, contentDescription = tr("刷新发现"),
-                    onClick = onRefresh, enabled = !refreshing, glyphSize = 18.dp, tint = colors.onSurfaceVariant)
+                    onClick = onRefresh, enabled = !refreshing, glyphSize = 18.dp,
+                    tint = if (refreshing) colors.primary else colors.onSurfaceVariant)
             }
             AnimatedVisibility(visible = directoryOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

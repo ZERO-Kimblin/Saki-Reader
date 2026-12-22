@@ -32,6 +32,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -191,9 +193,14 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
         pixivTags = pixivSource.trendingTags().getOrNull().orEmpty()
     }
     LaunchedEffect(pixivSource, pixivGeneration, pixivMode, pixivQueryDate, pixivRefresh) {
-        val source = pixivSource ?: return@LaunchedEffect
-        val mode = pixivMode ?: return@LaunchedEffect
-        val date = pixivQueryDate ?: return@LaunchedEffect
+        val source = pixivSource
+        val mode = pixivMode
+        val date = pixivQueryDate
+        if (source == null || mode == null || date == null) {
+            // No ranking request can run in this state, so never leave the indicator on.
+            pixivHistoryLoading = false
+            return@LaunchedEffect
+        }
         lifecycle.awaitPaneSelection()
         pixivHistoryLoading = true
         pixivHistoryError = null
@@ -336,6 +343,12 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
             pixivRefresh++
         } else model.refresh()
     }
+    // The refresh indicator must belong to the same loading state the feed publishes:
+    // a pull gesture always starts a request, and every exit (success, error, timeout,
+    // cancellation) clears it. Keeping this derived from `loading` prevents a stuck
+    // spinner when a refresh is coalesced or superseded.
+    val pullRefreshState = rememberPullToRefreshState()
+    val refreshing = pixivDisplayLoading
     fun openPixiv(book: SearchBook, anchor: CatalogAnchor?) {
         if (book.sourceId != PIXIV_SOURCE_ID) { onOpen(book); return }
         if (anchor != null) flights?.launch(book.sourceId, book.id, anchor)
@@ -599,8 +612,21 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                     else -> GridCells.Fixed(2)
                 }
             PullToRefreshBox(
-                isRefreshing = pixivDisplayLoading && (if (pixivOnly) pixivBooks.isNotEmpty() else state.entries.isNotEmpty()),
-                onRefresh = { light(); refreshVisibleFeed() }, modifier = Modifier.fillMaxSize(),
+                isRefreshing = refreshing,
+                onRefresh = { light(); refreshVisibleFeed() },
+                state = pullRefreshState,
+                modifier = Modifier.fillMaxSize(),
+                indicator = {
+                    // Match the app's own palette (paper surface + user accent) instead of
+                    // Material's default container/ink pair, which clashes with the glass UI.
+                    PullToRefreshDefaults.Indicator(
+                        state = pullRefreshState,
+                        isRefreshing = refreshing,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                },
             ) {
                 if (pixivOnly) {
                     val uriHandler = LocalUriHandler.current
