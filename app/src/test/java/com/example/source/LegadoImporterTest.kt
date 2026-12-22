@@ -67,7 +67,7 @@ class LegadoImporterTest {
     }
 
     @Test
-    fun testImportLegadoBatchSkipsJsSources() {
+    fun testImportLegadoBatchSkipsUnsupportedSources() {
         val batch = """
             [
               {
@@ -85,14 +85,34 @@ class LegadoImporterTest {
                 "ruleSearch": "{\"bookList\":\"class.item\",\"name\":\"@js:result\",\"bookUrl\":\"class.a.0@href\"}",
                 "ruleToc": "{\"chapterList\":\"class.chapter\"}",
                 "ruleContent": "{\"content\":\"@js:result\"}"
+              },
+              {
+                "bookSourceName": "WebView嗅探源",
+                "bookSourceUrl": "https://webview.example.com",
+                "searchUrl": "/search?q={{key}}",
+                "ruleSearch": "{\"bookList\":\"class.item\",\"name\":\"@js:java.webView(result)\",\"bookUrl\":\"class.a.0@href\"}",
+                "ruleToc": "{\"chapterList\":\"class.chapter\"}",
+                "ruleContent": "{\"content\":\"result\"}"
+              },
+              {
+                "bookSourceName": "有声书源",
+                "bookSourceUrl": "https://audio.example.com",
+                "bookSourceType": 1,
+                "searchUrl": "/search?q={{key}}",
+                "ruleSearch": "{\"bookList\":\"class.item\",\"name\":\"class.a.0@text\",\"bookUrl\":\"class.a.0@href\"}",
+                "ruleToc": "{\"chapterList\":\"class.chapter\"}",
+                "ruleContent": "{\"content\":\"class.content@text\"}"
               }
             ]
         """.trimIndent()
 
         val result = SourceImporter.importBatchFromJsonString(batch)
-        assertEquals(1, result.importedCount)
-        assertEquals(1, result.skippedCount)
+        assertEquals(2, result.importedCount)
+        assertEquals(2, result.skippedCount)
         assertEquals("可用漫画源", result.imported.first().first.name)
-        assertTrue(result.skipped.first().second.contains("JS"))
+        // @js: 规则现已由 QuickJS 求值，不应再被跳过
+        assertTrue(result.imported.any { it.first.name == "JS脚本源" })
+        assertTrue(result.skipped.any { it.second.contains("WebView") })
+        assertTrue(result.skipped.any { it.second.contains("有声") })
     }
 }

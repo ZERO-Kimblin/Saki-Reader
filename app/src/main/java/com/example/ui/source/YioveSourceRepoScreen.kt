@@ -267,7 +267,7 @@ fun YioveSourceRepoScreen(
                     }
                     item(key = "hint") {
                         Text(
-                            tr("提示：仅支持纯规则（HTML / JSONPath）书源；含 @js 脚本或 WebView 嗅探的源会被自动跳过并提示原因。导入后在书源管理页启用即可搜索并在线阅读。"),
+                            tr("提示：支持 HTML / JSONPath / @js 脚本规则（JS 在受限沙箱运行）；含 WebView 或媒体嗅探的源会被跳过并标注原因。导入后在书源管理页启用即可搜索并在线阅读。"),
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),

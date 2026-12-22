@@ -403,14 +403,26 @@ object SourceImporter {
         val ruleContent = parseRuleObject(obj, "ruleContent") ?: JSONObject()
 
         val allRules = listOf(searchUrlRaw, ruleSearch.toString(), ruleToc.toString(), ruleContent.toString()).joinToString("\n")
-        if (allRules.contains("@js:") || allRules.contains("{{java.") || allRules.contains("webView") ||
-            allRules.contains("@js") || allRules.contains("webJs") ||
-            ruleContent.optString("sourceRegex").isNotBlank()
-        ) {
-            return ConvertedSource(null, rawJson, name, "包含 JS 脚本/WebView 嗅探，暂不支持")
+        // @js: 规则由 LegadoJsRule（QuickJS）在受限沙箱里求值，社区书源绝大多数依赖它，
+        // 因此不再整源拒绝；仍拒绝 WebView 嗅探、媒体嗅探（sourceRegex）与无法转换的 URL 脚本。
+        // 注意：很多源带空的 "webJs":"" 字段，不能仅凭字符串出现就拒绝——只判定非空的实际脚本。
+        val usesWebView = allRules.contains("java.webView(") || allRules.contains("webView(") ||
+            allRules.contains("@webView") || obj.optBoolean("webView", false)
+        val usesWebJs = ruleSearch.optString("webJs").isNotBlank() ||
+            ruleToc.optString("webJs").isNotBlank() || ruleContent.optString("webJs").isNotBlank()
+        if (usesWebView || usesWebJs || ruleContent.optString("sourceRegex").isNotBlank()) {
+            return ConvertedSource(null, rawJson, name, "包含 WebView / 媒体嗅探，暂不支持")
         }
-        if (obj.optInt("bookSourceType", 0) == 1) {
-            return ConvertedSource(null, rawJson, name, "有声书源（bookSourceType=1）暂不支持")
+        // 只接收文字(0)与漫画(2)书源。Yiove 等仓库里大量有声(1)、影视/直播(4)源
+        // 即使规则能转换也永远没有可读内容，之前被导入后表现为「导入成功但点开空白」。
+        val sourceType = obj.optInt("bookSourceType", 0)
+        if (sourceType != 0 && sourceType != 2) {
+            val kind = when (sourceType) {
+                1 -> "有声"
+                4 -> "影视/直播"
+                else -> "非文字"
+            }
+            return ConvertedSource(null, rawJson, name, "${kind}书源（bookSourceType=$sourceType）暂不支持")
         }
 
         val bookList = ruleSearch.optString("bookList", "").trim()
@@ -488,7 +500,10 @@ object SourceImporter {
             htmlChapters = htmlChapters,
             htmlContent = htmlContent,
             enabled = true,
-            isCustom = true
+            isCustom = true,
+            // 显式声明类型：Legado 0=文字、2=图片/漫画；避免正文 JS 里出现的 <img> 字样把文本源误判成漫画源。
+            type = if (sourceType == 2) "comic" else "novel",
+            jsLib = obj.optString("jsLib", "").trim()
         )
         return ConvertedSource(JsonBookSource(config), rawJson, name)
     }

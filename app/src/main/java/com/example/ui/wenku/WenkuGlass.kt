@@ -270,7 +270,9 @@ fun WenkuTextButton(
     icon: ImageVector? = null,
     compact: Boolean = false,
     color: Color = Color.Unspecified,
-    wenkuSymbol: WenkuSymbol? = null
+    wenkuSymbol: WenkuSymbol? = null,
+    /** 传大于 0 的值即启用高斯模糊玻璃底；默认 0 保持旧按钮的扁平观感。 */
+    glassBlur: Dp = 0.dp
 ) {
     val symbol = wenkuSymbol ?: icon?.wenkuSymbolOrNull()
     val interaction = remember { MutableInteractionSource() }
@@ -301,7 +303,7 @@ fun WenkuTextButton(
             colors.panel, androidx.compose.material3.MaterialTheme.colorScheme.primary, .17f
         ) else null,
         interactionSource = interaction,
-        blur = 0.dp,
+        blur = glassBlur,
         onClick = if (enabled) {
             {
                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)

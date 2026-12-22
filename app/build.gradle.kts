@@ -89,8 +89,8 @@ android {
     applicationId = "com.saki.reader"
     minSdk = 24
     targetSdk = 35
-    versionCode = 10
-    versionName = "1.4.4"
+    versionCode = 11
+    versionName = "1.4.5"
     externalNativeBuild {
       cmake { arguments += "-DANDROID_STL=c++_static" }
     }
@@ -243,6 +243,16 @@ if (project.findProperty("composeMetrics") == "true") {
     metricsDestination.set(layout.buildDirectory.dir("compose-metrics").get().asFile)
     reportsDestination.set(layout.buildDirectory.dir("compose-reports").get().asFile)
   }
+}
+
+// Robolectric 4.14.1 的 ASM 最高只支持 Java 21 字节码（major 65）；本机默认 JDK 25
+// 编译出的类是 major 69，导致单测在 instrument 阶段报 "Unsupported class file major version 69"。
+// 让所有 JVM 单元测试跑在自动下载的 JDK 21 toolchain 上（不影响主工程编译目标 jvmTarget=11）。
+val testJdk21 = javaToolchains.launcherFor {
+  languageVersion.set(JavaLanguageVersion.of(21))
+}
+tasks.withType<Test>().configureEach {
+  javaLauncher.set(testJdk21)
 }
 
 dependencies {

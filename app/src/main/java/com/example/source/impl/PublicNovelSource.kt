@@ -67,8 +67,8 @@ class PublicNovelSource(
         get() = SourceCapabilities(supportEbook = true, supportOnlineText = true, supportDownload = true)
     internal val http = client ?: JsSourceProxy.failoverClient(context.applicationContext,
         SharedHttpTransport.builder().cookieJar(okhttp3.CookieJar.NO_COOKIES)
-            .connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
-            .callTimeout(40, TimeUnit.SECONDS).build())
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS).build())
     private val fanqie by lazy { FanqieGateway(http, client) }
     private val publicHosts = setOf(baseUrl.host) + when (site) {
         PublicNovelSite.IHUABEN -> setOf("so.ihuaben.com")

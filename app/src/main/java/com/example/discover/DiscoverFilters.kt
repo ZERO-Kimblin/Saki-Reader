@@ -63,8 +63,9 @@ internal fun DiscoverFilters(tabs: List<Pair<String, Boolean>>, onTab: (Int) -> 
                     DiscoverRail.Dimension, tabs.map { it.first }, tabs.indexOfFirst { it.second },
                     Modifier.weight(1f).testTag("discover_dimension_tabs"), dimensionPhase, onTab,
                 )
-                WenkuTextButton(tr("目录"), { directoryOpen = !directoryOpen }, Modifier.heightIn(min = 48.dp),
-                    selected = directoryOpen, compact = true, wenkuSymbol = WenkuSymbol.Contents)
+                WenkuTextButton(tr("更多"), { directoryOpen = !directoryOpen }, Modifier.heightIn(min = 48.dp),
+                    selected = directoryOpen, compact = true, wenkuSymbol = WenkuSymbol.Contents,
+                    glassBlur = com.example.ui.components.LocalCardTweaks.current.blurRadiusDp.dp)
                 PullOutIconButton(icon = Icons.Outlined.Refresh, contentDescription = tr("刷新发现"),
                     onClick = onRefresh, enabled = !refreshing, glyphSize = 18.dp, tint = colors.onSurfaceVariant)
             }

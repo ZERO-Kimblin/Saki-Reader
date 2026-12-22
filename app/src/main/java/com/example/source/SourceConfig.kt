@@ -85,5 +85,7 @@ data class SourceConfig(
     val insecureTls: Boolean = false,
     /** 可选：显式声明内容类型 "comic"/"novel"/"text"，不声明时按规则自动判断。 */
     val explore: List<HtmlExploreRule> = emptyList(),
-    val type: String? = null
+    val type: String? = null,
+    /** Legado 书源的 jsLib 公共脚本（如 HB 工具库），求值 @js: 规则前注入。 */
+    val jsLib: String = ""
 )

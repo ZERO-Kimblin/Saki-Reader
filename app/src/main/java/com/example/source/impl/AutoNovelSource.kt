@@ -11,10 +11,13 @@ import com.example.source.js.JsSourceProxy
 import com.example.source.sync.ManagedNativeNovel
 import com.example.source.sync.ManagedSourceCatalogRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -37,8 +40,8 @@ class AutoNovelSource(
     override val capabilities = SourceCapabilities(supportOnlineText = true)
     override val supportsInlineArtwork = true
     private val http = client ?: JsSourceProxy.failoverClient(context.applicationContext,
-        SharedHttpTransport.builder().connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build())
+        SharedHttpTransport.builder().connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build())
     private val nativeHttp by lazy { ManagedNativeNovelTransport(setOf(baseUrl.host), client) }
     private fun rules() = ManagedSourceCatalogRegistry.currentNativeNovel(id)
     private val providers = setOf("syosetu", "kakuyomu", "novelup", "hameln", "alphapolis")
@@ -69,6 +72,21 @@ class AutoNovelSource(
     private fun withMirrorBase(url: HttpUrl, mirror: HttpUrl): HttpUrl =
         url.newBuilder().scheme(mirror.scheme).host(mirror.host).port(mirror.port).build()
 
+    private suspend fun fetchOne(candidate: HttpUrl): JSONObject {
+        val request = Request.Builder().url(candidate).header("Accept", "application/json")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/119.0.0.0 Mobile Safari/537.36")
+            .header("Referer", candidate.newBuilder().encodedPath("/").build().toString()).build()
+        return http.newCall(request).executeCancellable().use { response ->
+            if (response.code == 401) throw SourceException.NetworkError(tr("Novelia 当前未开放免登录访问（HTTP 401），请稍后重试或换源"))
+            if (!response.isSuccessful) throw java.io.IOException("轻小说源返回 HTTP ${response.code}")
+            SourceResponse.jsonObject(response.readSourceText())
+        }
+    }
+
+    /**
+     * 并行竞速所有节点：原站 + 镜像同时发起，最快返回者胜出并取消其余请求。
+     * 旧实现串行逐个尝试，失效节点每次都要吃满连接/读取超时，是「延迟非常高」的主因。
+     */
     private suspend fun json(url: HttpUrl): JSONObject {
         val candidates = buildList {
             add(url)
@@ -76,35 +94,52 @@ class AutoNovelSource(
                 mirrorBaseUrls.forEach { add(withMirrorBase(url, it)) }
             }
         }
-        val failures = ArrayList<String>()
-        var lastError: Exception? = null
-        for (candidate in candidates) {
+        // 记住上次成功的节点，放到队首，让热路径常规只发一次请求。
+        val lastGoodHost = lastGoodNovelHost
+        val ordered = if (lastGoodHost != null) candidates.sortedByDescending { it.host == lastGoodHost } else candidates
+        val failures = java.util.Collections.synchronizedList(ArrayList<String>())
+        val authFailure = java.util.concurrent.atomic.AtomicReference<SourceException?>(null)
+        val winner: JSONObject? = withContext(Dispatchers.IO) {
+            val deferred = CompletableDeferred<JSONObject>()
+            val jobs = ordered.map { candidate ->
+                launch {
+                    try {
+                        val data = fetchOne(candidate)
+                        lastGoodNovelHost = candidate.host
+                        deferred.complete(data)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (e is SourceException && e.message.orEmpty().contains("401")) {
+                            authFailure.set(e)
+                        } else {
+                            failures += "${candidate.host}: ${e.message.orEmpty()}"
+                        }
+                        // 全部节点都失败时立即结束等待，不必吃满 22 秒超时。
+                        val failed = failures.size + (if (authFailure.get() != null) 1 else 0)
+                        if (failed >= ordered.size) deferred.completeExceptionally(e)
+                    }
+                }
+            }
             try {
-                val request = Request.Builder().url(candidate).header("Accept", "application/json")
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/119.0.0.0 Mobile Safari/537.36")
-                    .header("Referer", candidate.newBuilder().encodedPath("/").build().toString()).build()
-                return guestNovelIoRetry { http.newCall(request).executeCancellable().use { response ->
-                    if (response.code == 401) throw SourceException.NetworkError(tr("Novelia 当前未开放免登录访问（HTTP 401），请稍后重试或换源"))
-                    if (!response.isSuccessful) throw java.io.IOException("轻小说源返回 HTTP ${response.code}")
-                    SourceResponse.jsonObject(response.readSourceText())
-                } }
+                withTimeoutOrNull(22_000L) { deferred.await() }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: SourceException) {
-                // 401 等业务错误换线路也不会成功，直接返回原站结论。
-                if ((e.message.orEmpty()).contains("401")) throw e
-                failures += "${candidate.host}: ${e.message.orEmpty()}"
-                lastError = e
-            } catch (e: java.io.IOException) {
-                failures += "${candidate.host}: ${e.message.orEmpty()}"
-                lastError = e
+            } catch (_: Exception) {
+                null
+            } finally {
+                jobs.forEach { it.cancel() }
             }
         }
+        if (winner != null) return winner
+        authFailure.get()?.let { throw it }
         throw SourceException.NetworkError(
-            tr("轻小说源连接失败（已尝试 %1\$d 个节点）：%2\$s").format(candidates.size, failures.joinToString("；").take(240)),
-            lastError
+            tr("轻小说源连接失败（已尝试 %1\$d 个节点）：%2\$s").format(ordered.size, failures.joinToString("；").take(240)),
+            null
         )
     }
+
+    @Volatile private var lastGoodNovelHost: String? = null
 
     /**
      * Managed response-name rules only rename JSON fields; requests and query values are fixed by

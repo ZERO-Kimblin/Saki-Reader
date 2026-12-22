@@ -5,6 +5,7 @@ import com.example.i18n.tr
 import com.example.data.readImportBytes
 import com.example.source.*
 import com.example.source.parser.JsonPathResolver
+import com.example.source.parser.LegadoJsRule
 import com.example.source.parser.LegadoRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -218,7 +219,16 @@ class JsonBookSource(
                     }
                 }
                 val raw = fetchHtml(url)
-                val chapters = if (LegadoRule.isJsonRule(rule.listSelector)) {
+                val chapters = if (LegadoJsRule.isJsRule(rule.listSelector)) {
+                    val items = selectJsList(rule.listSelector, raw, bookId, url)
+                    items.mapNotNull { item ->
+                        val (fallbackName, fallbackHref) = splitJsItem(item)
+                        val name = selectJsField(rule.nameSelector, item, bookId, url) ?: fallbackName
+                        val href = selectJsField(rule.hrefSelector, item, bookId, url) ?: fallbackHref
+                        if (name.isBlank() || href.isBlank()) return@mapNotNull null
+                        ComicChapter(id = resolveUrl(href), title = name)
+                    }
+                } else if (LegadoRule.isJsonRule(rule.listSelector)) {
                     val items = JsonPathResolver.resolveArray(raw, LegadoRule.cleanJsonPath(rule.listSelector))
                     items.mapNotNull { item ->
                         val name = resolveJsonTemplate(item, rule.nameSelector) ?: return@mapNotNull null
@@ -257,7 +267,12 @@ class JsonBookSource(
                     rule.url.replace("{chapterUrl}", chapterId)
                 )
                 val raw = fetchHtml(url)
-                val images = if (LegadoRule.isJsonRule(rule.imageSelector)) {
+                val images = if (rule.imageSelector.contains("@js:")) {
+                    val jsHtml = resolveJsContent(rule.imageSelector, raw, url).orEmpty()
+                    extractImageUrls(jsHtml)
+                        .mapNotNull { resolveUrl(it).takeIf { u -> validateUrl(u) } }
+                        .distinct()
+                } else if (LegadoRule.isJsonRule(rule.imageSelector)) {
                     JsonPathResolver.resolveStringArray(raw, LegadoRule.cleanJsonPath(rule.imageSelector))
                         .mapNotNull { resolveUrl(it).takeIf { u -> validateUrl(u) } }
                 } else {
@@ -295,7 +310,15 @@ class JsonBookSource(
             try {
                 val url = resolveUrl(rule.url.replace("{chapterUrl}", chapterId))
                 val raw = fetchHtml(url)
-                val text = chapterParagraphs(raw, rule.imageSelector).joinToString("\n\n")
+                val text = if (rule.imageSelector.contains("@js:")) {
+                    val jsHtml = resolveJsContent(rule.imageSelector, raw, url)
+                    if (jsHtml.isNullOrBlank()) "" else
+                        Jsoup.parseBodyFragment(jsHtml).select("p, div, br, h1, h2, h3").asSequence()
+                            .map { it.ownText().trim() }.filter { it.isNotBlank() }
+                            .joinToString("\n\n").ifBlank { SourceBodyNormalizer.normalizeBlock(jsHtml) }
+                } else {
+                    chapterParagraphs(raw, rule.imageSelector).joinToString("\n\n")
+                }
                 if (text.isBlank()) {
                     SourceLog.log(name, "正文无文字 ← $chapterId（规则可能失效）")
                     SourceResult.Error(SourceException.ParseError(tr("本章内容为空（正文规则可能失效）")))
@@ -350,6 +373,31 @@ class JsonBookSource(
         } catch (e: Exception) {
             SourceLog.log(name, "搜索失败「$keyword」: ${e.message}")
             throw e
+        }
+        // @js: 列表规则（社区书源最常见）：在受限 QuickJS 沙箱里求值，条目为「标题\t链接」。
+        if (LegadoJsRule.isJsRule(rule.listSelector)) {
+            val items = selectJsList(rule.listSelector, raw, keyword, url)
+            val books = items.mapNotNull { item ->
+                val (fallbackTitle, fallbackHref) = splitJsItem(item)
+                val finalTitle = selectJsField(rule.titleSelector, item, keyword, url) ?: fallbackTitle
+                val finalHref = selectJsField(rule.detailUrlSelector, item, keyword, url) ?: fallbackHref
+                if (finalTitle.isBlank() || finalHref.isBlank()) return@mapNotNull null
+                val author = selectJsField(rule.authorSelector, item, keyword, url).orEmpty()
+                val cover = selectJsField(rule.coverSelector, item, keyword, url)
+                val intro = selectJsField(rule.introSelector, item, keyword, url)
+                SearchBook(
+                    id = finalHref,
+                    sourceId = id,
+                    title = finalTitle,
+                    author = author.ifBlank { "未知作者" },
+                    cover = cover?.let { resolveUrl(it) },
+                    description = intro,
+                    format = if (isComicLike) tr("漫画") else config.download.defaultFormat.ifBlank { "" }
+                )
+            }
+            SourceLog.log(name, "搜索「$keyword」@js → ${books.size} 条结果")
+            if (books.isEmpty()) SourceLog.log(name, "搜索原始响应片段: ${raw.take(160)}")
+            return SourceResult.Success(books)
         }
         if (LegadoRule.isJsonRule(rule.listSelector)) {
             val r = searchHtmlJson(raw, rule)
@@ -442,6 +490,126 @@ class JsonBookSource(
             return root.attr(r).trim().ifBlank { null }
         }
         return LegadoRule.evalFirst(root, r)
+    }
+
+    /**
+     * 对 @js: 规则求值：result 为元素自身的 HTML（用于字段规则）或 raw（用于列表规则）。
+     * 返回 null 表示该规则不是 JS 规则或求值无结果，调用方应回退到普通规则。
+     */
+    private suspend fun selectJsValue(
+        rule: String,
+        result: Any?,
+        key: String = "",
+        baseUrl: String = config.baseUrl
+    ): String? {
+        if (!LegadoJsRule.isJsRule(rule)) return null
+        return try {
+            LegadoJsRule.evalFirst(rule, result, baseUrl, key, jsLib = config.jsLib)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 复合正文规则：形如 `id.txt@html@js:(function(h){...})(result)`。
+     * 先按 `@js:` 之前的选择器从 raw 取出 HTML 片段，再交给 JS 处理；
+     * 若整条规则就是 `@js:`，则把 raw 全文作为 result。返回 null 表示不是 JS 规则。
+     */
+    private suspend fun resolveJsContent(rule: String, raw: String, baseUrl: String = config.baseUrl): String? {
+        val idx = rule.indexOf("@js:")
+        if (idx < 0) return null
+        val prefix = rule.substring(0, idx).trim()
+        val jsExpr = "@js:" + rule.substring(idx + 4).trim()
+        val seed: Any = if (prefix.isEmpty()) raw else
+            LegadoRule.evalFirst(Jsoup.parse(raw), prefix)?.takeIf { it.isNotBlank() } ?: raw
+        return try {
+            LegadoJsRule.evalFirst(jsExpr, seed, baseUrl, "", jsLib = config.jsLib)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 列表项 @js: 规则求值：数组元素保留 JSON 文本，交给 splitJsItem / 字段选择器解析。 */
+    private suspend fun selectJsList(
+        rule: String,
+        raw: String,
+        key: String = "",
+        baseUrl: String = config.baseUrl
+    ): List<String> {
+        if (!LegadoJsRule.isJsRule(rule)) return emptyList()
+        return try {
+            LegadoJsRule.evalList(rule, raw, baseUrl, key, jsLib = config.jsLib)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** JS 列表项转成 JS 规则的 result：JSON 项解析为对象（支持 result.name），普通项保持字符串。 */
+    private fun jsItemResult(item: String): Any =
+        if (item.trim().startsWith("{")) runCatching { JSONObject(item.trim()) }.getOrNull() ?: item else item
+
+    /**
+     * 在 JS 列表项上应用字段选择器：
+     * - `@js:` → 交给 JS 求值（JSON 项以对象形式传入）；
+     * - `$` / `@json:` → JSONPath；
+     * - 纯键名（name / chapterName 等）→ 从 JSON 项取同名字段；
+     * - 其余按 CSS / HTML 选择器解析该项。
+     */
+    private suspend fun selectJsField(
+        selector: String,
+        item: String,
+        key: String = "",
+        baseUrl: String = config.baseUrl
+    ): String? {
+        val s = selector.trim()
+        if (s.isBlank()) return null
+        if (LegadoJsRule.isJsRule(s)) return selectJsValue(s, jsItemResult(item), key, baseUrl)
+        val json = if (item.trim().startsWith("{")) runCatching { JSONObject(item.trim()) }.getOrNull() else null
+        if (s.startsWith("$") || s.startsWith("@json:")) {
+            if (json != null) {
+                JsonPathResolver.resolveStringArray(json.toString(), LegadoRule.cleanJsonPath(s))
+                    .firstOrNull { it.isNotBlank() }?.let { return it }
+            }
+            return null
+        }
+        if (json != null && s.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) {
+            // JSON 项上的纯键名只按字段取值；取不到返回 null，让调用方回退到 splitJsItem，
+            // 避免把整段 JSON 当 HTML 解析出错误的标题。
+            return json.optString(s).takeIf { it.isNotBlank() }
+        }
+        return try {
+            LegadoRule.evalFirst(Jsoup.parse(item), s)?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 拆分 JS 列表项：JSON 对象取 name/url；否则「标题\t链接」或「标题,http...」。 */
+    private fun splitJsItem(item: String): Pair<String, String> {
+        val trimmed = item.trim()
+        if (trimmed.startsWith("{")) {
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull()
+            if (obj != null) {
+                val name = listOf("name", "chapterName", "title", "bookName")
+                    .firstNotNullOfOrNull { k -> obj.optString(k).takeIf { it.isNotBlank() } }.orEmpty()
+                val url = listOf("url", "chapterUrl", "bookUrl", "href", "link")
+                    .firstNotNullOfOrNull { k -> obj.optString(k).takeIf { it.isNotBlank() } }.orEmpty()
+                return name to url
+            }
+        }
+        val tab = trimmed.indexOf('\t')
+        if (tab > 0) return trimmed.substring(0, tab).trim() to trimmed.substring(tab + 1).trim()
+        val comma = trimmed.indexOf(',')
+        if (comma > 0 && trimmed.substring(comma + 1).trim().startsWith("http")) {
+            return trimmed.substring(0, comma).trim() to trimmed.substring(comma + 1).trim()
+        }
+        return trimmed to ""
     }
 
     private suspend fun fetchHtml(url: String, method: String = "GET", body: String? = null): String {
