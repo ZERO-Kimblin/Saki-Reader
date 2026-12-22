@@ -98,7 +98,9 @@ fun WenkuGlassSurface(
     val edgeRefraction = LocalRenderQuality.current == RenderQuality.MAX && cardTweaks != null &&
         shape is CornerBasedShape && android.os.Build.VERSION.SDK_INT >= 33
     val a11y = rememberWenkuAccessibility()
-    val source = LocalGlassBackdrop.current
+    // 只有主界面（书架/发现/书库/统计/设置）采样全局背景；阅读器路由有自己的纸面背景，
+    // 不能把主界面的极光底模糊进来，否则会透出错误图层。
+    val source = if (LocalWenkuMainSurface.current) LocalGlassBackdrop.current else null
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val contact = animateFloatAsState(

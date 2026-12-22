@@ -24,6 +24,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.ui.components.CatalogAnchor
 import com.example.ui.components.catalogOrigin
+import com.example.ui.components.LocalCardTweaks
+import com.example.ui.components.LocalGlassBackdrop
+import com.example.ui.components.LocalRenderQuality
+import com.example.ui.components.RenderQuality
+import com.example.ui.components.scaledCardCorners
+import com.example.ui.wenku.rememberCrystalSurface
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Rect
@@ -73,13 +79,31 @@ internal fun DiscoverCard(work: DiscoverWork, dimension: DiscoverDimension, layo
     val sourceCount = work.variants.map { it.book.sourceId }.distinct().size
     val source = if (sourceCount > 1) com.example.i18n.sourcesReadable(sourceCount) else sourceLabel(work.book.sourceId)
     val medal = rank?.takeIf { it in 1..3 }?.let { DiscoverMedals[it - 1] }
-    val shape = if (layout == DiscoverLayout.LARGE) PaperCrystal.Floating else PaperCrystal.Panel
+    // 发现卡片同样吃「卡片外观」的圆角 / 着色 / 透明度 / 模糊半径，不再是硬编码实色底。
+    val tweaks = LocalCardTweaks.current
+    val baseShape = if (layout == DiscoverLayout.LARGE) PaperCrystal.Floating else PaperCrystal.Panel
+    val shape = remember(baseShape, tweaks.cornerRadiusDp) { baseShape.scaledCardCorners(tweaks.cornerRadiusDp) }
+    val schemeSurface = MaterialTheme.colorScheme.surface
+    val schemePrimary = MaterialTheme.colorScheme.primary
+    val cardTint = remember(schemeSurface, schemePrimary, tweaks.tintMix, tweaks.cardAlpha) {
+        lerp(schemeSurface, schemePrimary, tweaks.tintMix)
+            .copy(alpha = (0.84f * tweaks.cardAlpha).coerceIn(0.35f, 0.95f))
+    }
+    val cardGlass = rememberCrystalSurface(
+        shape = shape,
+        source = LocalGlassBackdrop.current,
+        tint = cardTint,
+        fallback = schemeSurface,
+        blur = tweaks.blurRadiusDp.dp,
+        elevation = 4.dp,
+        lensAmount = if (LocalRenderQuality.current == RenderQuality.MAX) 14.dp else 0.dp,
+    )
     Box(Modifier.fillMaxWidth().wenkuReveal(entryIndex).discoverFocus(menuActive, shape, tone)
         .onGloballyPositioned { anchor[0] = it }) {
         val cardModifier = Modifier.fillMaxWidth()
             .then(if (rank == 1 && medal != null) Modifier.shadow(8.dp, shape, ambientColor = medal.copy(alpha = .16f), spotColor = medal.copy(alpha = .24f)) else Modifier)
             .then(if (medal != null) Modifier.border(if (rank == 1) 1.5.dp else 1.dp, Brush.linearGradient(listOf(medal.copy(alpha = .40f), medal, medal.copy(alpha = .56f))), shape) else Modifier)
-            .clip(shape).background(MaterialTheme.colorScheme.surface.copy(alpha = .88f))
+            .then(cardGlass)
             .pullOutCombinedClickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick, onLongClick = { anchor[0]?.takeIf { it.isAttached }?.let { onMenu(it.boundsInWindow()); haptics.perform(HapticKind.MEDIUM) } })
             // The catalogue owns horizontal navigation; combinedClickable still owns taps and long presses.
         val tablet = com.example.ui.adaptive.rememberWindowPosture().isTablet

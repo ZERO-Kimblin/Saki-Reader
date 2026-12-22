@@ -89,6 +89,10 @@ import com.kashif_e.backdrop.Backdrop
 import com.kashif_e.backdrop.backdrops.LayerBackdrop
 import com.kashif_e.backdrop.backdrops.rememberCombinedBackdrop
 import com.kashif_e.backdrop.backdrops.rememberLayerBackdrop
+import com.kashif_e.backdrop.drawBackdrop
+import com.kashif_e.backdrop.effects.colorControls
+import com.kashif_e.backdrop.effects.vibrancy
+import com.example.ui.wenku.wenkuGlassBlur
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -185,12 +189,52 @@ fun AppBottomTabBar(
     backdrop: Backdrop? = null,
     planeDrag: WenkuPlaneDrag<Int>? = null,
 ) {
-    // Saki 3.0 Aurora：悬浮胶囊导航栏 —— 大圆角浮层 + 柔和彩色投影 + 渐变选中态胶囊。
+    // Saki 3.1 Liquid Glass：悬浮胶囊导航栏 —— 真实背景采样 + 高斯模糊 + 半透明着色 +
+    // 单向暖白描边。此前这里画的是 0.98 alpha 的白色渐变，盖住了传入的 backdrop，
+    // 所以底栏永远是一块不透明的白板；现在优先走 drawBackdrop 玻璃路径。
     val colors = wenkuColors()
     val scheme = MaterialTheme.colorScheme
     val tablet = com.example.ui.adaptive.rememberWindowPosture().isTablet
     val dockCap = if (tablet) 460.dp else 520.dp
     val dark = colors.isDark
+    val access = rememberWenkuAccessibility()
+    val glassTint = if (dark) Color(0xFF1B1830).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.56f)
+    val glassActive = backdrop != null && access.blurEnabled && !access.highContrast &&
+        supportsRealtimeBlur && !LocalRenderQuality.current.minimal
+    val dockSurface: Modifier = if (glassActive) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop!!,
+            shape = { PaperCrystal.Floating },
+            effects = {
+                colorControls(
+                    brightness = if (dark) 0.02f else 0.04f,
+                    contrast = 1.02f,
+                    saturation = if (dark) 1.18f else 1.28f
+                )
+                vibrancy()
+                wenkuGlassBlur(DockBlur.toPx())
+            },
+            highlight = null,
+            shadow = null,
+            onDrawSurface = { drawRect(glassTint) }
+        )
+    } else {
+        // 无实时模糊能力时的磨砂降级：半透明主题底，不再是死白面板。
+        Modifier.background(
+            Brush.verticalGradient(
+                listOf(
+                    if (dark) Color(0xFF27233C).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.82f),
+                    if (dark) Color(0xFF1B1830).copy(alpha = 0.92f) else Color(0xFFF1EEFC).copy(alpha = 0.86f),
+                )
+            )
+        )
+    }
+    val dockRim = Brush.verticalGradient(
+        listOf(
+            if (dark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.95f),
+            scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.80f),
+        )
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -211,24 +255,8 @@ fun AppBottomTabBar(
                     spotColor = scheme.primary.copy(alpha = if (dark) 0.34f else 0.26f),
                 )
                 .clip(PaperCrystal.Floating)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            if (dark) Color(0xFF27233C).copy(alpha = 0.98f) else Color.White.copy(alpha = 0.98f),
-                            if (dark) Color(0xFF1B1830) else Color(0xFFF1EEFC),
-                        )
-                    )
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            if (dark) Color.White.copy(alpha = 0.14f) else Color.White,
-                            scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.85f),
-                        )
-                    ),
-                    PaperCrystal.Floating,
-                )
+                .then(dockSurface)
+                .border(1.dp, dockRim, PaperCrystal.Floating)
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -321,6 +349,38 @@ internal fun AppNavigationRail(
     val colors = wenkuColors()
     val scheme = MaterialTheme.colorScheme
     val dark = colors.isDark
+    val access = rememberWenkuAccessibility()
+    val railBackdrop = LocalGlassBackdrop.current
+    val glassActive = railBackdrop != null && access.blurEnabled && !access.highContrast &&
+        supportsRealtimeBlur && !LocalRenderQuality.current.minimal
+    val railTint = if (dark) Color(0xFF1B1830).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.56f)
+    val railSurface: Modifier = if (glassActive) {
+        Modifier.drawBackdrop(
+            backdrop = railBackdrop!!,
+            shape = { PaperCrystal.Floating },
+            effects = {
+                colorControls(
+                    brightness = if (dark) 0.02f else 0.04f,
+                    contrast = 1.02f,
+                    saturation = if (dark) 1.18f else 1.28f
+                )
+                vibrancy()
+                wenkuGlassBlur(DockBlur.toPx())
+            },
+            highlight = null,
+            shadow = null,
+            onDrawSurface = { drawRect(railTint) }
+        )
+    } else {
+        Modifier.background(
+            Brush.verticalGradient(
+                listOf(
+                    if (dark) Color(0xFF27233C).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.84f),
+                    if (dark) Color(0xFF1B1830).copy(alpha = 0.94f) else Color(0xFFF1EEFC).copy(alpha = 0.88f),
+                )
+            )
+        )
+    }
     Column(
         modifier = Modifier
             .padding(horizontal = 8.dp, vertical = 8.dp)
@@ -333,20 +393,13 @@ internal fun AppNavigationRail(
                 spotColor = scheme.primary.copy(alpha = if (dark) 0.34f else 0.24f),
             )
             .clip(PaperCrystal.Floating)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        if (dark) Color(0xFF27233C).copy(alpha = 0.98f) else Color.White.copy(alpha = 0.98f),
-                        if (dark) Color(0xFF1B1830) else Color(0xFFF1EEFC),
-                    )
-                )
-            )
+            .then(railSurface)
             .border(
                 1.dp,
                 Brush.verticalGradient(
                     listOf(
-                        if (dark) Color.White.copy(alpha = 0.14f) else Color.White,
-                        scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.85f),
+                        if (dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.94f),
+                        scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.82f),
                     )
                 ),
                 PaperCrystal.Floating,

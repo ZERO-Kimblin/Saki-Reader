@@ -221,7 +221,9 @@ fun GlassCard(
     val reduceMotion = access.reduceMotion
     val material = rememberCrystalSurface(
         shape = effectiveShape,
-        source = LocalPreBlurredGlass.current ?: LocalGlassBackdrop.current,
+        // 非主界面（阅读器）路由不采样主界面背景，避免把极光底糊到阅读器纸面上。
+        source = if (com.example.ui.wenku.LocalWenkuMainSurface.current)
+            LocalPreBlurredGlass.current ?: LocalGlassBackdrop.current else LocalPreBlurredGlass.current,
         tint = themedTint.copy(alpha = .70f),
         fallback = themedTint,
         blur = tweaks.blurRadiusDp.dp,

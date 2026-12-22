@@ -105,6 +105,45 @@ import com.example.ui.pixiv.openPixivArtwork
 import com.example.ui.pixiv.openPixivArtist
 import com.example.ui.pixiv.pixivDestinations
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+
+/**
+ * Saki 3.1 极光底：主题底色 + 三团低饱和柔光（主色 / 次色 / 第三色）。
+ *
+ * 全部是静态绘制，没有逐帧动画；它被录进玻璃采样源（layerBackdrop），
+ * 所以底部导航、搜索栏、玻璃卡片的模糊层能透出真实的色彩层次，而不是一块死白。
+ */
+private fun Modifier.sakiAuroraBackground(
+    scheme: androidx.compose.material3.ColorScheme,
+    dark: Boolean
+): Modifier = drawBehind {
+    drawRect(
+        Brush.verticalGradient(
+            listOf(
+                scheme.background,
+                androidx.compose.ui.graphics.lerp(scheme.background, scheme.primary, if (dark) 0.10f else 0.055f),
+                scheme.background,
+            )
+        )
+    )
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return@drawBehind
+    fun blob(color: Color, cx: Float, cy: Float, radius: Float, alpha: Float) {
+        val brush = Brush.radialGradient(
+            colors = listOf(color.copy(alpha = alpha), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = radius
+        )
+        drawCircle(brush = brush, radius = radius, center = Offset(cx, cy))
+    }
+    blob(scheme.primary, w * 0.12f, h * 0.08f, w * 0.78f, if (dark) 0.26f else 0.15f)
+    blob(scheme.secondary, w * 0.98f, h * 0.30f, w * 0.66f, if (dark) 0.20f else 0.11f)
+    blob(scheme.tertiary, w * 0.70f, h * 0.94f, w * 0.82f, if (dark) 0.18f else 0.10f)
+}
+
 private fun openNovelChapterOnSite(chapter: ComicChapter, browser: UriHandler, context: Context) {
     val url = DetailLink.valid(chapter.externalUrl)
     if (url == null || runCatching { browser.openUri(url) }.isFailure) {
@@ -394,6 +433,11 @@ class MainActivity : ComponentActivity() {
                         // 效果异常（疑似该机型快照管线不应用链式 RenderEffect / 背景图异步加载竞态），
                         // 已回退实时模糊路径；相关代码保留在 backdrop 库中但不再接线。
                         val bgBackdrop = rememberLayerBackdrop()
+                        // 真玻璃采样源：只要画质档允许实时玻璃（HIGH/MAX，API 31+）就始终挂载背景层，
+                        // 不再只限「自定义壁纸」模式 —— 否则默认主题下 LocalGlassBackdrop 为 null，
+                        // 所有玻璃表面都会退化成不透明白板，卡片外观滑条的模糊半径也完全无效。
+                        val glassBackdropEnabled = wallpaperAccess.blurEnabled &&
+                            !wallpaperAccess.highContrast && !renderQuality.minimal
                         // Record only a reference to the wallpaper's display list. The visible
                         // wallpaper remains sharp; no readback, bitmap, or sampled UI feedback.
                         val sharedGlass = if (wallpaperGlass && android.os.Build.VERSION.SDK_INT >= 31) {
@@ -421,27 +465,17 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(
-                                        if (wallpaperGlass) {
+                                        if (glassBackdropEnabled) {
                                             val shared = if (sharedGlass != null)
                                                 Modifier.layerBackdrop(sharedGlass.filtered)
                                             else Modifier
                                             shared.layerBackdrop(bgBackdrop)
                                         } else Modifier
                                     )
-                                    // Include the paper beneath a translucent or still-loading image.
-                                    .background(
-                                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.background,
-                                                androidx.compose.ui.graphics.lerp(
-                                                    MaterialTheme.colorScheme.background,
-                                                    MaterialTheme.colorScheme.primary,
-                                                    if (com.example.ui.theme.LocalAppDarkTheme.current) 0.07f else 0.055f
-                                                ),
-                                                MaterialTheme.colorScheme.background
-                                            )
-                                        )
-                                    )
+                                    // 极光渐变底：静态柔光色团 + 主题底色。玻璃表面模糊采样这一层，
+                                    // 默认主题（无自定义壁纸）下也能看到真实的毛玻璃透色与折射。
+                                    .sakiAuroraBackground(MaterialTheme.colorScheme,
+                                        com.example.ui.theme.LocalAppDarkTheme.current)
                                     .then(com.example.ui.wenku.paperBaseTexture(
                                         MaterialTheme.colorScheme.background, bgActive,
                                         renderQuality.decorativeEffects, wallpaperAccess.highContrast
@@ -476,7 +510,7 @@ class MainActivity : ComponentActivity() {
                                 // 否则操作栏与放置坞会在底部凭空空出一整条 Dock。
                                 com.example.ui.theme.LocalAppBottomInsetNoTabBar provides (navBarBottom + 8.dp),
                                 LocalBackgroundTone provides bgTone,
-                                LocalGlassBackdrop provides (bgBackdrop.takeIf { wallpaperGlass }),
+                                LocalGlassBackdrop provides (bgBackdrop.takeIf { glassBackdropEnabled }),
                                 LocalWallpaperGlass provides sharedGlass,
                                 LocalCardTweaks provides cardTweaks.value,
                                 // 「我喜欢的」交互：动效与触觉统一开关（系统"减少动态效果"自动降级）

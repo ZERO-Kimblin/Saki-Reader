@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.4.6（Saki Reader · Liquid Glass 3.1）
+
+- **修复「玻璃调了没用」的根因**：`rememberCrystalSurface` 此前完全忽略 `source` / `blur` 参数，所有玻璃表面（卡片、搜索栏、底栏、按钮）都退化为实色面板。现改为 KMPLiquidGlass `drawBackdrop` 真实背景采样 + 高斯模糊 + 提饱和 + 半透明着色（alpha 钳制 0.34–0.68）+ 暖白描边；无采样源/低版本/低画质/高对比度时走实色降级。
+- **底部导航栏真玻璃**：悬浮 Dock / 侧边 Rail 接入传入的 backdrop（Dock 背后的 Tab 内容条带），不再是 0.98 alpha 的白色面板；无模糊能力时降级为 0.82 半透明磨砂。
+- **搜索栏真玻璃**：书架展开搜索框（`WenkuSearchField`）与书库搜索栏（`UnifiedSearchField`）经统一玻璃表面获得真实模糊与透色。
+- **默认主题也有玻璃底**：`MainActivity` 在 HIGH/MAX 画质、API 31+ 时始终挂载背景采样源（不再只限自定义壁纸），并新增静态极光渐变底（主题底色 + 三团低饱和柔光）。
+- **修复发现页调节无效**：发现卡片改为读取 `LocalCardTweaks`（圆角 / 着色 / 透明度 / 模糊半径 / 按压），与卡片外观滑条实时联动；阅读器路由不采样主界面背景。
+- 新增设计规范 `docs/UI_DESIGN_SKILL.md`（视频七原则 + Liquid Glass 材质规范 + 检查清单）与项目技能 `.workbuddy/skills/saki-ui-design`。
+
 ## 1.3.0（Saki Reader）
 
 - 修复云端收藏点开无法匹配书源的问题：本地书源 id 对齐 `js_jm` / `js_copy_manga`。
