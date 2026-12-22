@@ -27,13 +27,27 @@ class ComicSettingsStore(context: Context) {
         const val PRESET_MANGA = "preset_builtin_manga"       // 日漫
         const val PRESET_WEBTOON = "preset_builtin_webtoon"   // 条漫
         const val PRESET_CLASSIC = "preset_builtin_classic"   // 老漫画
+        const val PRESET_SCROLL = "preset_builtin_scroll"     // 滚动（默认）
 
-        private val BUILTIN_IDS = setOf(PRESET_MANGA, PRESET_WEBTOON, PRESET_CLASSIC)
+        private val BUILTIN_IDS = setOf(PRESET_SCROLL, PRESET_MANGA, PRESET_WEBTOON, PRESET_CLASSIC)
+
+        /** 未显式选择默认预设时使用的预设：漫画默认滚动阅读。 */
+        private const val DEFAULT_PRESET_ID = PRESET_SCROLL
 
         private fun builtinPreset(id: String, name: String, emoji: String, config: ComicReaderConfig) =
             ComicPreset(id = id, name = name, emoji = emoji, config = config, builtIn = true)
 
         private fun builtins(): List<ComicPreset> = listOf(
+            builtinPreset(
+                PRESET_SCROLL, "滚动", "SC",
+                ComicReaderConfig(
+                    mode = ComicMode.CONTINUOUS,
+                    direction = ComicDirection.TTB,
+                    pageAnim = ComicPageAnim.NONE,
+                    pageSpacingDp = 4f,
+                    bgType = ComicBgType.BLACK,
+                )
+            ),
             builtinPreset(
                 PRESET_MANGA, "日漫", "JP",
                 ComicReaderConfig(
@@ -77,12 +91,16 @@ class ComicSettingsStore(context: Context) {
 
     fun loadGlobalConfig(): ComicReaderConfig {
         ensureBuiltinPresets()
-        // 默认配置 = 默认预设（用户可换默认预设）
-        val defaultId = prefs.getString(KEY_DEFAULT_PRESET, PRESET_MANGA)
-        val preset = loadPresets().firstOrNull { it.id == defaultId }
+        // 用户手动调整过的全局配置优先；否则使用默认预设（默认：滚动阅读）。
         val saved = prefs.getString(KEY_GLOBAL_CONFIG, null)
             ?.let { runCatching { ComicReaderConfig.fromJson(JSONObject(it)) }.getOrNull() }
-        return saved ?: preset?.config ?: ComicReaderConfig()
+        if (saved != null) return saved
+        val defaultId = prefs.getString(KEY_DEFAULT_PRESET, DEFAULT_PRESET_ID) ?: DEFAULT_PRESET_ID
+        val preset = loadPresets().firstOrNull { it.id == defaultId }
+        return preset?.config ?: ComicReaderConfig(
+            mode = ComicMode.CONTINUOUS, direction = ComicDirection.TTB,
+            pageAnim = ComicPageAnim.NONE, pageSpacingDp = 4f, bgType = ComicBgType.BLACK,
+        )
     }
 
     fun saveGlobalConfig(config: ComicReaderConfig) {
@@ -203,12 +221,12 @@ class ComicSettingsStore(context: Context) {
         if (list.none { it.id == id }) return false
         savePresets(list.filterNot { it.id == id })
         if (defaultPresetId() == id) {
-            setDefaultPreset(PRESET_MANGA)
+            setDefaultPreset(DEFAULT_PRESET_ID)
         }
         return true
     }
 
-    fun defaultPresetId(): String = prefs.getString(KEY_DEFAULT_PRESET, PRESET_MANGA) ?: PRESET_MANGA
+    fun defaultPresetId(): String = prefs.getString(KEY_DEFAULT_PRESET, DEFAULT_PRESET_ID) ?: DEFAULT_PRESET_ID
 
     /** 设为默认预设：新开阅读即以该预设起步（清除手动改过的全局配置） */
     fun setDefaultPreset(id: String) {

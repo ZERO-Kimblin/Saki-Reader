@@ -15,9 +15,15 @@ import com.example.source.ComicSource
 import com.example.source.DetailLink
 import com.example.source.DownloadInfo
 import com.example.source.LoginCredential
+import com.example.source.NovelChapterBlock
 import com.example.source.NovelChapterContent
+import com.example.source.NovelComment
+import com.example.source.NovelCommentPage
+import com.example.source.NovelCommentReply
 import com.example.source.NovelInfo
 import com.example.source.SearchBook
+import com.example.source.SourceBodyNormalizer
+import com.example.source.formatNovelCommentTime
 import com.example.source.SourceCapabilities
 import com.example.source.SourceException
 import com.example.source.SourceResult
@@ -59,6 +65,7 @@ class LightNovelShelfSource(
 
     override val id: String = "lightnovel"
     override val name: String = "轻书架"
+    override val supportsInlineArtwork: Boolean = true
     override val capabilities = SourceCapabilities(
         supportEbook = false,
         supportOnlineText = true,
@@ -72,7 +79,7 @@ class LightNovelShelfSource(
     private val app = context.applicationContext
     private val prefs by lazy { app.getSharedPreferences("saki_lightnovel_account", Context.MODE_PRIVATE) }
     private val http: OkHttpClient by lazy {
-        client ?: OkHttpClient.Builder()
+        client ?: com.example.source.SharedHttpTransport.builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
@@ -620,14 +627,141 @@ class LightNovelShelfSource(
                 val chapter = root.optJSONObject("Chapter") ?: root
                 val html = chapter.optString("Content")
                 if (html.isBlank()) return@withContext SourceResult.Error(SourceException.ParseError(tr("轻书架章节内容为空")))
-                val doc = Jsoup.parse(html)
-                doc.select("script,style").remove()
-                val text = doc.body().wholeText().lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
+                val headers = getCoverHeaders("")
+                val blocks = htmlToBlocks(html, headers)
+                if (blocks.isEmpty()) return@withContext SourceResult.Error(SourceException.ParseError(tr("轻书架章节内容为空")))
                 val title = chapter.optString("Title").takeIf { it.isNotBlank() }
-                val full = if (title != null) "$title\n\n$text" else text
-                SourceResult.Success(NovelChapterContent(text = full))
+                val all = if (title != null) listOf(NovelChapterBlock(text = title, isHeading = true)) + blocks else blocks
+                val body = all.joinToString("\n\n") { block -> block.imageUrl?.let { "[插图] $it" } ?: block.text }
+                SourceResult.Success(NovelChapterContent(text = body, blocks = all))
             }
         }
+    }
+
+    /** 将章节 HTML 按原顺序拆成文本块与插画块（`<img>` 的相对地址按书源图片规则补全）。 */
+    private fun htmlToBlocks(html: String, headers: Map<String, String>): List<NovelChapterBlock> {
+        val doc = Jsoup.parse(html)
+        doc.select("script,style,noscript").remove()
+        val blocks = ArrayList<NovelChapterBlock>()
+        val buffer = StringBuilder()
+        fun flush() {
+            if (buffer.isEmpty()) return
+            val raw = buffer.toString()
+            buffer.setLength(0)
+            raw.split(Regex("\\r?\\n")).forEach { line ->
+                val t = SourceBodyNormalizer.normalizeBlock(line)
+                if (t.isNotBlank()) blocks += NovelChapterBlock(text = t)
+            }
+        }
+        fun walk(node: org.jsoup.nodes.Node) {
+            when (node) {
+                is org.jsoup.nodes.TextNode -> buffer.append(node.wholeText)
+                is org.jsoup.nodes.Element -> when (node.normalName()) {
+                    "script", "style", "noscript" -> Unit
+                    "img" -> {
+                        flush()
+                        imageSrc(node)?.let { blocks += NovelChapterBlock(imageUrl = it, headers = headers) }
+                    }
+                    "br" -> buffer.append('\n')
+                    "hr" -> flush()
+                    "p", "div", "section", "article", "blockquote", "li", "ul", "ol",
+                    "h1", "h2", "h3", "h4", "h5", "h6", "pre", "table", "tr", "figure", "figcaption" -> {
+                        flush()
+                        node.childNodes().forEach(::walk)
+                        flush()
+                    }
+                    else -> node.childNodes().forEach(::walk)
+                }
+            }
+        }
+        doc.body()?.childNodes()?.forEach(::walk)
+        flush()
+        return blocks
+    }
+
+    private fun imageSrc(img: org.jsoup.nodes.Element): String? {
+        for (key in arrayOf("src", "data-src", "data-original", "data-lazy-src", "data-url")) {
+            val v = img.attr(key).trim()
+            if (v.isNotBlank() && !v.startsWith("data:")) return resolveCover(v)
+        }
+        return null
+    }
+
+    // ── 作品评论（GetComments，需要登录账号） ────────────────────────────────
+
+    suspend fun loadComments(bookId: String, page: Int): SourceResult<NovelCommentPage> = withContext(Dispatchers.IO) {
+        if (!isLoggedIn()) return@withContext SourceResult.Error(SourceException.LoginRequired)
+        val id = bookId.toLongOrNull()
+            ?: return@withContext SourceResult.Error(SourceException.ParseError(tr("无效的轻书架作品标识")))
+        val p = page.coerceAtLeast(1)
+        when (val r = hubInvoke("GetComments", JSONObject().put("Type", "Book").put("Id", id).put("Page", p))) {
+            is SourceResult.Error -> r
+            is SourceResult.Success -> {
+                val root = r.data as? JSONObject
+                    ?: return@withContext SourceResult.Success(NovelCommentPage(page = p, totalPages = p))
+                SourceResult.Success(parseComments(root, p))
+            }
+        }
+    }
+
+    private fun parseComments(root: JSONObject, page: Int): NovelCommentPage {
+        val users = root.optJSONObject("Users") ?: JSONObject()
+        val commentaries = root.optJSONObject("Commentaries") ?: JSONObject()
+        fun commentary(id: String): JSONObject? = if (id.isBlank()) null else commentaries.optJSONObject(id)
+        fun userOf(c: JSONObject?): JSONObject? {
+            val uid = c?.optString("UserId").orEmpty()
+            return if (uid.isBlank()) null else users.optJSONObject(uid)
+        }
+        fun nameOf(c: JSONObject?): String =
+            userOf(c)?.optString("UserName")?.takeIf { it.isNotBlank() && it != "null" } ?: tr("匿名用户")
+        fun avatarOf(c: JSONObject?): String? {
+            val raw = userOf(c)?.optString("Avatar").orEmpty().trim()
+            return when {
+                raw.isBlank() || raw == "null" -> null
+                raw.startsWith("//") -> "https:$raw"
+                raw.startsWith("https://") -> raw
+                raw.startsWith("http://") -> "https://" + raw.removePrefix("http://")
+                raw.startsWith("/") -> "https://p.lightnovel.life$raw"
+                else -> "https://p.lightnovel.life/$raw"
+            }
+        }
+        fun clean(raw: String): String = Jsoup.parse(raw).text().trim()
+        fun replyOf(id: String): NovelCommentReply? {
+            val c = commentary(id) ?: return null
+            val content = clean(c.optString("Content"))
+            if (content.isBlank()) return null
+            val replyId = c.optString("ReplyId")
+            val replyTo = if (replyId.isNotBlank() && replyId != "0" && replyId != "null") {
+                commentary(replyId)?.let { nameOf(it) }
+            } else null
+            return NovelCommentReply(
+                id = id, author = nameOf(c), content = content, replyTo = replyTo,
+                time = formatNovelCommentTime(c.optString("CreatedAt")), avatar = avatarOf(c),
+            )
+        }
+        val rows = root.optJSONArray("Data") ?: JSONArray()
+        val items = (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.opt("Id")?.toString().orEmpty()
+            val c = commentary(id) ?: return@mapNotNull null
+            val content = clean(c.optString("Content"))
+            if (content.isBlank()) return@mapNotNull null
+            val replyIds = row.optJSONArray("Reply")
+            val replies = if (replyIds == null) emptyList() else (0 until replyIds.length()).mapNotNull { j ->
+                replyOf(replyIds.opt(j)?.toString().orEmpty())
+            }
+            NovelComment(
+                id = id, author = nameOf(c), content = content,
+                time = formatNovelCommentTime(c.optString("CreatedAt")), avatar = avatarOf(c),
+                replyCount = replies.size, replies = replies, repliesLoaded = true,
+            )
+        }
+        val current = root.optInt("Page", page).takeIf { it > 0 } ?: page
+        val totalPages = root.optInt("TotalPages", current).coerceAtLeast(current)
+        return NovelCommentPage(
+            page = current, totalPages = totalPages, total = items.size,
+            items = items, canLoadMore = current < totalPages,
+        )
     }
 
     // ── 编码辅助 ────────────────────────────────────────────────────────────

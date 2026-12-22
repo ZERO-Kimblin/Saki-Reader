@@ -20,16 +20,19 @@ internal object AimanhuaTls {
         val key = MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded).joinToString("") { "%02x".format(it) }
         return key == PIN && now >= cert.notBefore.time && now <= cert.notAfter.time + 14L * 86_400_000
     }
-    fun configure(builder: OkHttpClient.Builder, rootCertificate: InputStream? = null) {
+
+    /**
+     * 在系统根证书之外追加受信任的公共根（完整证书链与有效期校验仍然生效）。
+     * 用于兼容旧 Android 系统根库缺少 ISRG Root X2 / Root YR 的情况。
+     */
+    fun configure(builder: OkHttpClient.Builder, extraRoots: List<X509Certificate>) {
         val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
         factory.init(null as KeyStore?)
         val system = factory.trustManagers.filterIsInstance<X509TrustManager>().single()
-        // Official ISRG Root X2 bridges older Android root stores. Full chain/date checks
-        // still apply, so ordinary renewals and new public keys need no app update.
-        val publisherCa = rootCertificate?.let { stream ->
+        val publisherCa = extraRoots.takeIf { it.isNotEmpty() }?.let { certs ->
             val roots = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
                 load(null, null)
-                setCertificateEntry("isrg-root-x2", CertificateFactory.getInstance("X.509").generateCertificate(stream))
+                certs.forEachIndexed { index, cert -> setCertificateEntry("saki-root-$index", cert) }
             }
             TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(roots) }
                 .trustManagers.filterIsInstance<X509TrustManager>().single()
@@ -50,5 +53,19 @@ internal object AimanhuaTls {
         }
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         builder.sslSocketFactory(tls.socketFactory, trust)
+    }
+
+    fun configure(builder: OkHttpClient.Builder, rootCertificate: InputStream? = null) {
+        val cert = rootCertificate?.let {
+            runCatching { CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate }.getOrNull()
+        }
+        configure(builder, listOfNotNull(cert))
+    }
+
+    /** 为全局共享客户端追加安装包内置的公共根证书。 */
+    fun applyBuiltinRoots(builder: OkHttpClient.Builder): OkHttpClient.Builder {
+        val roots = com.example.source.network.BuiltinRoots.all()
+        if (roots.isNotEmpty()) configure(builder, roots)
+        return builder
     }
 }

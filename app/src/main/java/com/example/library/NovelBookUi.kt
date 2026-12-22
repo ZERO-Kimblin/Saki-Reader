@@ -125,6 +125,10 @@ internal fun novelCoverRequest(context: android.content.Context, book: SearchBoo
         when (book.sourceId) {
             "ixdzs8" -> addHeader("Referer", "https://ixdzs8.com/")
             "wenku8_library" -> addHeader("Referer", "https://wenku8.ywy.moe/")
+            "lightnovel" -> {
+                addHeader("Referer", "https://www.lightnovel.love/")
+                addHeader("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            }
         }
     }.build()
 
@@ -377,6 +381,7 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var previewBook by remember { mutableStateOf<SearchBook?>(null) }
+    var showComments by remember(book.sourceId, book.id) { mutableStateOf(false) }
     val flights = LocalCatalogFlights.current
     val motion = remember(flights, book.sourceId, book.id) {
         CatalogDialogMotion(flights?.request?.takeIf { !it.returning && it.matches(book.sourceId, book.id) }?.token)
@@ -480,6 +485,15 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
                             WenkuTextButton(tr("阅读已下载版本"), read, Modifier.fillMaxWidth(), wenkuSymbol = WenkuSymbol.Book)
                         }
                         }
+                        if (NovelComments.isSupported(book.sourceId)) {
+                            WenkuTextButton(
+                                tr("查看作品评论"),
+                                { showComments = true },
+                                Modifier.fillMaxWidth(),
+                                selected = true,
+                                wenkuSymbol = WenkuSymbol.Quotes,
+                            )
+                        }
                     }
                 }
             }
@@ -522,6 +536,10 @@ fun NovelDetailSheet(book: SearchBook, sourceName: String, imageLoader: ImageLoa
         ImageGalleryDialog(onDismiss = { previewBook = null }) { closeGallery ->
             CoverImageGallery("小说封面", preview.title, request, imageLoader, closeGallery)
         }
+    }
+
+    if (showComments) {
+        NovelCommentsDialog(book, sourceName, onDismiss = { showComments = false })
     }
 
 }

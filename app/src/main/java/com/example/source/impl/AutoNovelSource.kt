@@ -35,6 +35,7 @@ class AutoNovelSource(
         return baseUrl.newBuilder().addPathSegments("novel/$bookId").build().toString()
     }
     override val capabilities = SourceCapabilities(supportOnlineText = true)
+    override val supportsInlineArtwork = true
     private val http = client ?: JsSourceProxy.failoverClient(context.applicationContext,
         SharedHttpTransport.builder().connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build())
@@ -45,8 +46,8 @@ class AutoNovelSource(
     private data class CacheKey(val id: String, val rules: ManagedNativeNovel?)
     private val metadata = LruCache<CacheKey, Metadata>(16)
     private val metadataMutex = Mutex()
-    private val texts = object : LruCache<CacheKey, String>(4 * 1024 * 1024) {
-        override fun sizeOf(key: CacheKey, value: String) = value.length * 2
+    private val texts = object : LruCache<CacheKey, NovelChapterContent>(4 * 1024 * 1024) {
+        override fun sizeOf(key: CacheKey, value: NovelChapterContent) = value.text.length * 2
     }
     private val textMutex = Mutex()
 
@@ -59,15 +60,39 @@ class AutoNovelSource(
             .addPathSegment(parts[0]).addPathSegment(parts[1]).build()
     }
 
+    /** XKVI 反代镜像（与原站同路径/同数据，仅作原站被网络重置时的回退）。 */
+    private val mirrorBaseUrl: HttpUrl = "https://book.xkvi.top/".toHttpUrl()
+
+    private fun withMirrorBase(url: HttpUrl): HttpUrl =
+        url.newBuilder().scheme(mirrorBaseUrl.scheme).host(mirrorBaseUrl.host).port(mirrorBaseUrl.port).build()
+
     private suspend fun json(url: HttpUrl): JSONObject {
-        val request = Request.Builder().url(url).header("Accept", "application/json")
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/119.0.0.0 Mobile Safari/537.36")
-            .header("Referer", baseUrl.toString()).build()
-        return guestNovelIoRetry { http.newCall(request).executeCancellable().use { response ->
-            if (response.code == 401) throw SourceException.NetworkError(tr("Novelia 当前未开放免登录访问（HTTP 401），请稍后重试或换源"))
-            if (!response.isSuccessful) throw SourceException.NetworkError("轻小说源返回 HTTP ${response.code}")
-            SourceResponse.jsonObject(response.readSourceText())
-        } }
+        val candidates = buildList {
+            add(url)
+            if (url.host.equals(baseUrl.host, ignoreCase = true)) add(withMirrorBase(url))
+        }
+        var lastError: Exception? = null
+        for (candidate in candidates) {
+            try {
+                val request = Request.Builder().url(candidate).header("Accept", "application/json")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/119.0.0.0 Mobile Safari/537.36")
+                    .header("Referer", baseUrl.toString()).build()
+                return guestNovelIoRetry { http.newCall(request).executeCancellable().use { response ->
+                    if (response.code == 401) throw SourceException.NetworkError(tr("Novelia 当前未开放免登录访问（HTTP 401），请稍后重试或换源"))
+                    if (!response.isSuccessful) throw java.io.IOException("轻小说源返回 HTTP ${response.code}")
+                    SourceResponse.jsonObject(response.readSourceText())
+                } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SourceException) {
+                // 401 等业务错误换线路也不会成功，直接返回原站结论。
+                if ((e.message.orEmpty()).contains("401")) throw e
+                lastError = e
+            } catch (e: java.io.IOException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: java.io.IOException(tr("轻小说源连接失败"))
     }
 
     private suspend fun json(url: HttpUrl, rules: ManagedNativeNovel?): JSONObject =
@@ -162,10 +187,10 @@ class AutoNovelSource(
         }.distinctBy { it.id }.also { require(it.isNotEmpty()) { tr("小说目录为空") } }
     }
 
-    override suspend fun getChapterText(chapterId: String) = result {
+    private suspend fun chapterContent(chapterId: String): NovelChapterContent {
         val rules = rules()
         val key = CacheKey(chapterId, rules)
-        textMutex.withLock {
+        return textMutex.withLock {
             texts[key] ?: run {
                 val bookId = chapterId.substringBeforeLast('/')
                 val chapter = chapterId.substringAfterLast('/')
@@ -175,29 +200,166 @@ class AutoNovelSource(
                     baseUrl.newBuilder().encodedPath(it).addPathSegments(bookId).addPathSegment(chapter).build()
                 } ?: defaultBook.newBuilder().addPathSegment("chapter").addPathSegment(chapter).build()
                 val data = json(url, rules)
-                paragraphText(data, rules?.get("readerKey") ?: "paragraphs").also { texts.put(key, it) }
+                paragraphBlocks(data, rules?.get("readerKey") ?: "paragraphs").also { texts.put(key, it) }
             }
         }
     }
 
-    internal fun paragraphText(data: JSONObject, originalKey: String = "paragraphs"): String {
+    override suspend fun getChapterText(chapterId: String) = result { chapterContent(chapterId).text }
+
+    override suspend fun getChapterContent(chapterId: String) = result { chapterContent(chapterId) }
+
+    /** 解析段落：普通段落输出文本块，`<图片>` 段落输出内嵌插画块（保留原文顺序）。 */
+    internal fun paragraphBlocks(data: JSONObject, originalKey: String = "paragraphs"): NovelChapterContent {
         val original = data.optJSONArray(originalKey) ?: throw SourceException.ParseError(tr("正文缺失"))
         val translations = listOf("sakuraParagraphs", "gptParagraphs", "youdaoParagraphs", "baiduParagraphs")
             .mapNotNull { data.optJSONArray(it)?.takeIf { a -> a.length() == original.length() } }
         var missing = 0
-        val paragraphs = (0 until original.length()).map { i ->
+        val blocks = ArrayList<NovelChapterBlock>()
+        for (i in 0 until original.length()) {
             val source = (original.opt(i) as? String).orEmpty().trim()
-            val text = translations.firstNotNullOfOrNull { (it.opt(i) as? String)?.trim()?.takeIf(String::isNotEmpty) }
-                ?: when {
-                    source.startsWith("<图片>") || source.none { it.isLetter() } -> source
-                    else -> { missing++; "" }
+            val translated = translations.firstNotNullOfOrNull { (it.opt(i) as? String)?.trim()?.takeIf(String::isNotEmpty) }
+            val imageRaw = when {
+                source.startsWith(IMAGE_PREFIX) -> source.removePrefix(IMAGE_PREFIX)
+                translated?.startsWith(IMAGE_PREFIX) == true -> translated.removePrefix(IMAGE_PREFIX)
+                else -> null
+            }
+            if (imageRaw != null) {
+                val imageUrl = resolveArtworkUrl(imageRaw)
+                if (imageUrl != null) {
+                    blocks += NovelChapterBlock(imageUrl = imageUrl, headers = artworkHeaders(imageUrl))
+                    continue
                 }
+            }
+            val text = translated ?: when {
+                source.startsWith(IMAGE_PREFIX) || source.none { it.isLetter() } -> source
+                else -> { missing++; "" }
+            }
             val normalized = SourceBodyNormalizer.normalizeBlock(text)
-            if (normalized.startsWith("<图片>")) "[插图] " + normalized.removePrefix("<图片>") else normalized
+            if (normalized.startsWith(IMAGE_PREFIX)) {
+                val imageUrl = resolveArtworkUrl(normalized.removePrefix(IMAGE_PREFIX))
+                if (imageUrl != null) {
+                    blocks += NovelChapterBlock(imageUrl = imageUrl, headers = artworkHeaders(imageUrl))
+                    continue
+                }
+            }
+            if (normalized.isNotBlank()) blocks += NovelChapterBlock(text = normalized)
         }
         if (missing > 0) throw SourceException.ParseError("本章中文译文尚未齐全（缺 $missing 段），请稍后重试")
-        return paragraphs.filter(String::isNotBlank).joinToString("\n\n").also { require(it.isNotBlank()) { tr("本章中文译文为空") } }
+        require(blocks.isNotEmpty()) { tr("本章中文译文为空") }
+        val text = blocks.joinToString("\n\n") { block ->
+            if (block.imageUrl != null) "[插图] " + block.imageUrl else block.text
+        }
+        return NovelChapterContent(text = text, blocks = blocks)
     }
+
+    internal fun paragraphText(data: JSONObject, originalKey: String = "paragraphs"): String =
+        paragraphBlocks(data, originalKey).text
+
+    private fun resolveArtworkUrl(raw: String): String? {
+        val s = raw.trim().trim('"', '\'')
+        if (s.isBlank()) return null
+        val resolved = when {
+            s.startsWith("//") -> "https:$s"
+            s.startsWith("http://") || s.startsWith("https://") -> s
+            else -> baseUrl.resolve(s)?.toString() ?: return null
+        }
+        return resolved.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    }
+
+    private fun artworkHeaders(url: String): Map<String, String> =
+        mapOf("Referer" to baseUrl.toString(), "Accept" to "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+
+    // ── 作品评论（Novelia 论坛公开接口，匿名可读） ─────────────────────────────
+
+    private val forumCommentBase = "https://forum.novelia.cc/api/v1/external/comment/novel".toHttpUrl()
+    private val forumReferer = "https://forum.novelia.cc/"
+
+    private fun commentSubjectKey(bookId: String): String {
+        val parts = bookId.split('/')
+        require(parts.size == 2 && parts[0] in providers && parts[1].matches(Regex("[A-Za-z0-9_-]{1,100}"))) {
+            "无效的小说标识"
+        }
+        return "web-${parts[0]}-${parts[1]}"
+    }
+
+    private suspend fun forumJson(url: HttpUrl): JSONObject = guestNovelIoRetry {
+        val request = Request.Builder().url(url).header("Accept", "application/json")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/119.0.0.0 Mobile Safari/537.36")
+            .header("Referer", forumReferer).build()
+        http.newCall(request).executeCancellable().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("评论接口返回 HTTP ${response.code}")
+            SourceResponse.jsonObject(response.readSourceText())
+        }
+    }
+
+    /** 拉取一页作品评论（对应论坛 subjectKey = web-{provider}-{novelId}）。 */
+    suspend fun loadComments(bookId: String, page: Int): SourceResult<NovelCommentPage> = result {
+        val p = page.coerceAtLeast(1)
+        val key = commentSubjectKey(bookId)
+        val url = forumCommentBase.newBuilder().addPathSegment(key)
+            .addQueryParameter("page", p.toString()).addQueryParameter("page_size", "20").build()
+        parseForumCommentPage(forumJson(url), p)
+    }
+
+    /** 拉取某条主评论的更多回复。 */
+    suspend fun loadCommentReplies(bookId: String, rootId: String, page: Int): SourceResult<List<NovelCommentReply>> = result {
+        require(rootId.matches(Regex("[0-9]{1,20}"))) { "无效的评论标识" }
+        val key = commentSubjectKey(bookId)
+        val url = forumCommentBase.newBuilder().addPathSegment(key).addPathSegment(rootId)
+            .addPathSegment("reply").addQueryParameter("page", page.coerceAtLeast(1).toString())
+            .addQueryParameter("page_size", "50").build()
+        val arr = forumJson(url).optJSONArray("items") ?: org.json.JSONArray()
+        (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::parseForumReply) }
+    }
+
+    private fun parseForumCommentPage(obj: JSONObject, page: Int): NovelCommentPage {
+        val arr = obj.optJSONArray("items") ?: org.json.JSONArray()
+        val total = obj.optInt("total", 0)
+        val items = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val content = cleanForumText(o.optString("content"))
+            if (content.isBlank()) return@mapNotNull null
+            val r = o.optJSONObject("replies")
+            val rArr = r?.optJSONArray("items") ?: org.json.JSONArray()
+            val replies = (0 until rArr.length()).mapNotNull { j -> rArr.optJSONObject(j)?.let(::parseForumReply) }
+            val replyTotal = maxOf(r?.optInt("total", 0) ?: 0, o.optInt("replyCount", 0))
+            NovelComment(
+                id = o.opt("id")?.toString().orEmpty(),
+                author = o.optString("authorUsername").ifBlank { tr("匿名用户") },
+                content = content,
+                time = formatNovelCommentTime(o.optString("createdAt")),
+                replyCount = replyTotal,
+                replies = replies,
+                repliesLoaded = replyTotal <= replies.size,
+            )
+        }
+        val pageSize = 20
+        val totalPages = when {
+            total > 0 -> (total + pageSize - 1) / pageSize
+            items.size >= pageSize -> page + 1
+            else -> page
+        }
+        return NovelCommentPage(
+            page = page, totalPages = totalPages, total = maxOf(total, items.size),
+            items = items, canLoadMore = page < totalPages,
+        )
+    }
+
+    private fun parseForumReply(o: JSONObject): NovelCommentReply? {
+        val content = cleanForumText(o.optString("content"))
+        if (content.isBlank()) return null
+        return NovelCommentReply(
+            id = o.opt("id")?.toString().orEmpty(),
+            author = o.optString("authorUsername").ifBlank { tr("匿名用户") },
+            content = content,
+            time = formatNovelCommentTime(o.optString("createdAt")),
+        )
+    }
+
+    private fun cleanForumText(raw: String): String =
+        raw.trim().replace(Regex("\\r\\n?"), "\n")
+
 
     override suspend fun getDownloadInfo(bookId: String) = getDownloadInfo(bookId, "epub")
     override suspend fun getDownloadInfo(bookId: String, preferredFormat: String?) = result {
@@ -215,4 +377,8 @@ class AutoNovelSource(
     override suspend fun login(credential: LoginCredential) = SourceResult.Success(true)
     override suspend fun logout() = Unit
     override suspend fun isLoggedIn() = true
+
+    private companion object {
+        const val IMAGE_PREFIX = "<图片>"
+    }
 }

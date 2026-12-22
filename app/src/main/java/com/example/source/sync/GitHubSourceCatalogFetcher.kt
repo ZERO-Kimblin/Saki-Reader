@@ -136,11 +136,6 @@ class GitHubSourceCatalogFetcher internal constructor(
             "https://testingcf.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/runtime-v5/catalog.json",
             "https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/refs/heads/main/runtime-v5/catalog.json",
             "https://gh-proxy.com/https://raw.githubusercontent.com/ZERO-Kimblin/Saki-Reader-Sources/main/runtime-v5/catalog.json",
-            // 上游公开目录兜底（与 Saki 清单同构）
-            "https://cdn.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://fastly.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://gcore.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
-            "https://testingcf.jsdelivr.net/gh/roxycon-dev/Ciallo-Reader-Sources@main/runtime-v5/catalog.json",
         )
         const val CATALOG_URL =
             "https://cdn.jsdelivr.net/gh/ZERO-Kimblin/Saki-Reader-Sources@main/channel/public/catalog.json"

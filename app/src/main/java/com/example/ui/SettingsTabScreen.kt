@@ -673,7 +673,12 @@ fun SettingsTabScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                SettingsSectionHeader(str.t("翻页效果"))
+                                SettingsSectionHeader(str.t("小说默认翻动方式"))
+                                Text(
+                                    str.t("小说阅读默认按翻页方式翻动，也可按需切换为上下滚动"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                                 val renderChoice: @Composable (PageTurnType) -> Unit = { turnType ->
                                     PageTurnSelectorRow(
                                         title = turnType.title,
@@ -694,6 +699,69 @@ fun SettingsTabScreen(
                                          }
                                      }
                                  } else PageTurnType.entries.forEach { renderChoice(it) }
+
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                )
+                                SettingsSectionHeader(str.t("漫画默认阅读方式"))
+                                Text(
+                                    str.t("新打开的漫画默认使用该方式（默认滚动），阅读中仍可随时调整"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val comicCtx = LocalContext.current
+                                val comicStore = remember(comicCtx) { com.example.ui.comic.ComicSettingsStore(comicCtx) }
+                                var comicConfig by remember(comicStore) { mutableStateOf(comicStore.loadGlobalConfig()) }
+                                val comicModes = listOf(
+                                    com.example.ui.comic.ComicMode.CONTINUOUS,
+                                    com.example.ui.comic.ComicMode.WEBTOON,
+                                    com.example.ui.comic.ComicMode.MAGNETIC,
+                                    com.example.ui.comic.ComicMode.SMART,
+                                    com.example.ui.comic.ComicMode.SINGLE,
+                                    com.example.ui.comic.ComicMode.DOUBLE,
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    comicModes.forEach { mode ->
+                                        val selected = comicConfig.mode == mode
+                                        Row(
+                                            Modifier.fillMaxWidth()
+                                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                                    else Color.Transparent
+                                                )
+                                                .clickable {
+                                                    val updated = comicStore.loadGlobalConfig().copy(mode = mode)
+                                                    comicStore.saveGlobalConfig(updated)
+                                                    comicConfig = updated
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            RadioButton(selected = selected, onClick = null)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    mode.label + if (mode == com.example.ui.comic.ComicMode.CONTINUOUS) " · " + str.t("默认") else "",
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                )
+                                                Text(
+                                                    when (mode) {
+                                                        com.example.ui.comic.ComicMode.CONTINUOUS -> str.t("上下无缝滚动，适合绝大多数漫画")
+                                                        com.example.ui.comic.ComicMode.WEBTOON -> str.t("条漫模式，按页磁吸滚动")
+                                                        com.example.ui.comic.ComicMode.MAGNETIC -> str.t("滚动并在页边界磁吸")
+                                                        com.example.ui.comic.ComicMode.SMART -> str.t("竖屏单页，横屏自动双页")
+                                                        com.example.ui.comic.ComicMode.SINGLE -> str.t("单页翻页")
+                                                        else -> str.t("双页并排翻页")
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

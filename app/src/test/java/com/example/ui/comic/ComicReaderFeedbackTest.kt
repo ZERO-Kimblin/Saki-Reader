@@ -28,7 +28,8 @@ class ComicReaderFeedbackTest {
         val store = ComicSettingsStore(context)
         store.saveBookConfig("book", custom.config)
         val migrated = store.loadPresets()
-        assertEquals(4, migrated.size)
+        assertEquals(5, migrated.size)
+        assertTrue(migrated.any { it.id == ComicSettingsStore.PRESET_SCROLL })
         assertEquals(custom, migrated.single { it.id == "custom" })
         assertEquals(ComicDirection.RTL, migrated.single { it.id == ComicSettingsStore.PRESET_MANGA }.config.direction)
         val classic = migrated.single { it.id == ComicSettingsStore.PRESET_CLASSIC }
