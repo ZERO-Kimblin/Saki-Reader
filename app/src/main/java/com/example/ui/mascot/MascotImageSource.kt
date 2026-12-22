@@ -51,6 +51,7 @@ const val VARIANT_PREFIX = "variant:"
 
 object MascotVariants {
     val all: List<MascotVariant> = listOf(
+        MascotVariant(VARIANT_PREFIX + "twin", "双子魔女", R.drawable.mascot_variant_twin),
         MascotVariant(VARIANT_PREFIX + "sakura", "樱粉魔女", R.drawable.mascot_variant_sakura),
         MascotVariant(VARIANT_PREFIX + "ocean", "星蓝魔女", R.drawable.mascot_variant_ocean),
         MascotVariant(VARIANT_PREFIX + "mint", "薄荷魔女", R.drawable.mascot_variant_mint),

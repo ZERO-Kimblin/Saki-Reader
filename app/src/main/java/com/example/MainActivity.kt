@@ -426,7 +426,19 @@ class MainActivity : ComponentActivity() {
                                         } else Modifier
                                     )
                                     // Include the paper beneath a translucent or still-loading image.
-                                    .background(MaterialTheme.colorScheme.background)
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.background,
+                                                androidx.compose.ui.graphics.lerp(
+                                                    MaterialTheme.colorScheme.background,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    if (com.example.ui.theme.LocalAppDarkTheme.current) 0.07f else 0.055f
+                                                ),
+                                                MaterialTheme.colorScheme.background
+                                            )
+                                        )
+                                    )
                                     .then(com.example.ui.wenku.paperBaseTexture(
                                         MaterialTheme.colorScheme.background, bgActive,
                                         renderQuality.decorativeEffects, wallpaperAccess.highContrast
@@ -858,11 +870,7 @@ class MainActivity : ComponentActivity() {
                                 // Each tab owns its status-bar inset; applying it here too
                                 // leaves a second status-bar-sized gap above every header.
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                                containerColor = if (LocalAppBackgroundActive.current) {
-                                    Color.Transparent
-                                } else {
-                                    MaterialTheme.colorScheme.background
-                                },
+                                containerColor = Color.Transparent,
                                 snackbarHost = {
                                     SnackbarHost(
                                         hostState = snackbarHostState,

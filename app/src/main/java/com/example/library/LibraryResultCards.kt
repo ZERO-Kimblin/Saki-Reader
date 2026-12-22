@@ -91,7 +91,7 @@ internal fun rememberCoverHeaders(
     var headers by remember(cover, book.sourceId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(cover, book.sourceId) {
         if (cover.isNullOrBlank()) return@LaunchedEffect
-        val source = sources.firstOrNull { it.id == book.sourceId } as? ComicSource
+        val source = sources.firstOrNull { it.id == book.sourceId }
         headers = source?.getCoverHeaders(cover) ?: emptyMap()
     }
     return headers

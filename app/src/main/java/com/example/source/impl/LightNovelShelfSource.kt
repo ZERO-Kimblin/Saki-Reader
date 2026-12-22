@@ -409,20 +409,39 @@ class LightNovelShelfSource(
             sourceId = this.id,
             title = title,
             author = author.ifBlank { o.optString("UserName").takeIf { it != "null" }.orEmpty() },
-            cover = resolveCover(o.optString("Cover").ifBlank { o.optString("cover") }),
+            cover = resolveCover(coverField(o)),
             format = "txt",
             language = "中文",
         )
     }
 
-    private fun resolveCover(raw: String): String? {
-        if (raw.isBlank() || raw == "null") return null
-        if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
-        val path = if (raw.startsWith("/")) raw else "/$raw"
-        return "https://www.lightnovel.love$path"
+    private fun coverField(o: JSONObject?): String {
+        o ?: return ""
+        for (key in arrayOf("Cover", "cover", "CoverUrl", "coverUrl", "ImageUrl", "imageUrl", "Image", "image")) {
+            val v = o.optString(key)
+            if (v.isNotBlank() && v != "null") return v
+        }
+        return ""
     }
 
-    override suspend fun getCoverHeaders(url: String): Map<String, String> = mapOf("Referer" to "https://www.lightnovel.love/")
+    private fun resolveCover(raw: String): String? {
+        val s = raw.trim().replace("&amp;", "&")
+        if (s.isBlank() || s == "null" || s == "undefined") return null
+        val url = when {
+            // 协议相对地址（//p.lightnovel.life/...）必须补全为 https，不能拼到主站域名下。
+            s.startsWith("//") -> "https:$s"
+            s.startsWith("https://") -> s
+            s.startsWith("http://") -> "https://" + s.removePrefix("http://")
+            s.startsWith("/") -> "https://p.lightnovel.life$s"
+            else -> "https://p.lightnovel.life/$s"
+        }
+        return url
+    }
+
+    override suspend fun getCoverHeaders(url: String): Map<String, String> = mapOf(
+        "Referer" to "https://www.lightnovel.love/",
+        "Accept" to "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    )
 
     override suspend fun getShareUrl(bookId: String): String? =
         if (bookId.matches(Regex("[0-9]{1,12}"))) "https://www.lightnovel.love/novel/$bookId" else null
@@ -534,7 +553,7 @@ class LightNovelShelfSource(
                         sourceId = this@LightNovelShelfSource.id,
                         title = title,
                         author = book.optString("Author").let { if (it == "null") "" else it },
-                        cover = resolveCover(book.optString("Cover")),
+                        cover = resolveCover(coverField(book)),
                         description = intro,
                         format = "txt",
                         language = "中文",

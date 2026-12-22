@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -49,11 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -544,17 +547,35 @@ fun WenkuPillButton(
         animationSpec = if (pressed) WenkuMotion.contactSpec() else WenkuMotion.settleSpec(),
         label = "wenkuPillPress"
     )
-    // GitHub 风格按钮：主按钮为 Primer 绿（#1f883d / #238636），次按钮为白底细描边。
+    // Aurora 按钮：主按钮为品牌色渐变胶囊（柔和投影），次按钮为浅主题色胶囊。
     val scheme = MaterialTheme.colorScheme
-    val base = if (primary) (if (colors.isDark) Color(0xFF238636) else Color(0xFF1F883D)) else scheme.surface
-    val fg = if (primary) Color.White else scheme.onSurface
-    val edge = if (primary) Color(0x1FFFFFFF) else scheme.outlineVariant
+    val baseBrush = if (primary) {
+        Brush.verticalGradient(listOf(lerp(scheme.primary, Color.White, 0.10f), lerp(scheme.primary, scheme.secondary, 0.38f)))
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                scheme.primary.copy(alpha = if (colors.isDark) 0.26f else 0.12f),
+                scheme.primary.copy(alpha = if (colors.isDark) 0.16f else 0.06f),
+            )
+        )
+    }
+    val fg = if (primary) scheme.onPrimary else scheme.primary
+    val edge = if (primary) Color.White.copy(alpha = 0.22f) else scheme.primary.copy(alpha = 0.18f)
     var activation by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier
-            .height(44.dp)
-            .widthIn(min = if (primary) 124.dp else 92.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .height(46.dp)
+            .widthIn(min = if (primary) 128.dp else 96.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.5f }
+            .then(
+                if (primary) Modifier.shadow(
+                    elevation = 7.dp,
+                    shape = WenkuTokens.pillShape,
+                    clip = false,
+                    ambientColor = scheme.primary.copy(alpha = 0.32f),
+                    spotColor = scheme.primary.copy(alpha = 0.26f),
+                ) else Modifier
+            )
             // Hit test the whole 54dp button, not a renderer-dependent generic outline.
             // The squircle still clips the surface and content, but never the touch target.
             .pullOutClickable(
@@ -571,9 +592,9 @@ fun WenkuPillButton(
                 }
             )
             .clip(WenkuTokens.pillShape)
-            .background(base.copy(alpha = if (enabled) 1f else 0.45f))
+            .background(baseBrush, WenkuTokens.pillShape)
             .border(1.dp, edge, WenkuTokens.pillShape)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -586,8 +607,8 @@ fun WenkuPillButton(
         Text(
             text = text,
             color = fg,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
             fontFamily = AppFonts.Default,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -688,27 +709,29 @@ fun WenkuSectionHeader(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = wenkuColors()
+    val scheme = MaterialTheme.colorScheme
     Column(
-        modifier = modifier.fillMaxWidth().padding(top = 8.dp, bottom = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(12.dp)
+                    .clip(PaperCrystal.Pill)
+                    .background(Brush.verticalGradient(listOf(scheme.primary, scheme.secondary)))
+            )
             Text(
                 "$index / $latin",
-                modifier = Modifier.wenkuArchivePart(.08f, .68f, travel = 4f),
-                color = colors.inkSecondary,
+                color = scheme.primary,
                 fontSize = 10.sp,
-                letterSpacing = 1.1.sp,
-                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.3.sp,
+                fontWeight = FontWeight.Bold,
                 fontFamily = AppFonts.Default,
                 maxLines = 1,
             )
-            Box(
-                Modifier.weight(1f).height(.5.dp)
-                    .wenkuArchivePart(0f, .46f, travel = 0f)
-                    .background(colors.hairline),
-            )
-            Box(Modifier.size(3.dp).wenkuArchivePart(.05f, .5f, travel = 0f).background(colors.ink))
+            Box(Modifier.weight(1f).height(1.dp).background(colors.hairline.copy(alpha = .55f)))
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -719,10 +742,10 @@ fun WenkuSectionHeader(
                 text = title,
                 modifier = Modifier.weight(1f).wenkuTabTitle(1, strength = .6f),
                 color = colors.ink,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
                 fontFamily = AppFonts.SansSerif,
-                letterSpacing = (-0.2).sp,
+                letterSpacing = (-0.3).sp,
             )
             if (trailing != null) {
                 Row(

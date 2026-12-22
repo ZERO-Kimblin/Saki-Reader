@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -93,11 +94,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private val DockSurfaceHeight = 56.dp
-private val DockVerticalPadding = 10.dp
+private val DockSurfaceHeight = 66.dp
+private val DockVerticalPadding = 8.dp
 private val DockBlur = 20.dp
 private val DockRefraction = 12.dp
-internal val AppDockHeight = DockSurfaceHeight + DockVerticalPadding * 2
+internal val AppDockHeight = 82.dp
 
 internal class HomeDockBackdrop(val scene: LayerBackdrop, val sample: Backdrop)
 
@@ -184,100 +185,125 @@ fun AppBottomTabBar(
     backdrop: Backdrop? = null,
     planeDrag: WenkuPlaneDrag<Int>? = null,
 ) {
-    // Saki 2.0：GitHub Mobile 风格扁平底栏 —— 顶边细线 + 画布色 + 选中态药丸底。
+    // Saki 3.0 Aurora：悬浮胶囊导航栏 —— 大圆角浮层 + 柔和彩色投影 + 渐变选中态胶囊。
     val colors = wenkuColors()
     val scheme = MaterialTheme.colorScheme
     val tablet = com.example.ui.adaptive.rememberWindowPosture().isTablet
-    val dockCap = if (tablet) 460.dp else 560.dp
-    Column(
+    val dockCap = if (tablet) 460.dp else 520.dp
+    val dark = colors.isDark
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.panel)
             .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = dockCap)
-                    .fillMaxWidth()
-                    .testTag("app_tab_bar_surface")
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEachIndexed { index, item ->
-                    val selected = index == selectedIndex
-                    val tint = if (selected) scheme.primary else colors.inkSecondary
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Tab
-                                this.selected = selected
-                                contentDescription = item.label
-                            }
-                            .pullOutClickable(role = Role.Tab) { onTabSelected(index) }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(28.dp)
-                                .widthIn(min = 50.dp)
-                                .clip(PaperCrystal.Small)
-                                .background(if (selected) scheme.primary.copy(alpha = if (colors.isDark) .22f else .10f) else Color.Transparent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val wenkuSymbol = if (selected) item.wenkuSelectedSymbol else item.wenkuSymbol
-                            if (wenkuSymbol != null) {
-                                com.example.ui.wenku.WenkuIcon(
-                                    symbol = wenkuSymbol,
-                                    size = 20.dp,
-                                    tint = tint,
-                                    active = selected,
-                                    entrance = false,
+        Row(
+            modifier = Modifier
+                .widthIn(max = dockCap)
+                .fillMaxWidth()
+                .testTag("app_tab_bar_surface")
+                .shadow(
+                    elevation = 18.dp,
+                    shape = PaperCrystal.Floating,
+                    clip = false,
+                    ambientColor = scheme.primary.copy(alpha = if (dark) 0.30f else 0.22f),
+                    spotColor = scheme.primary.copy(alpha = if (dark) 0.34f else 0.26f),
+                )
+                .clip(PaperCrystal.Floating)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            if (dark) Color(0xFF27233C).copy(alpha = 0.98f) else Color.White.copy(alpha = 0.98f),
+                            if (dark) Color(0xFF1B1830) else Color(0xFFF1EEFC),
+                        )
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            if (dark) Color.White.copy(alpha = 0.14f) else Color.White,
+                            scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.85f),
+                        )
+                    ),
+                    PaperCrystal.Floating,
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                val tint = if (selected) scheme.primary else colors.inkSecondary
+                val pill = Brush.verticalGradient(
+                    listOf(
+                        scheme.primary.copy(alpha = if (dark) 0.34f else 0.18f),
+                        scheme.primary.copy(alpha = if (dark) 0.18f else 0.08f),
+                    )
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp)
+                        .clip(PaperCrystal.Panel)
+                        .then(if (selected) Modifier.background(pill, PaperCrystal.Panel) else Modifier)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            this.selected = selected
+                            contentDescription = item.label
+                        }
+                        .pullOutClickable(role = Role.Tab) { onTabSelected(index) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val wenkuSymbol = if (selected) item.wenkuSelectedSymbol else item.wenkuSymbol
+                        if (wenkuSymbol != null) {
+                            com.example.ui.wenku.WenkuIcon(
+                                symbol = wenkuSymbol,
+                                size = 21.dp,
+                                tint = tint,
+                                active = selected,
+                                entrance = false,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        item.badgeCount?.takeIf { it > 0 }?.let { count ->
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 8.dp, y = (-4).dp)
+                                    .defaultMinSize(minWidth = 14.dp, minHeight = 14.dp)
+                                    .background(scheme.error, CircleShape)
+                                    .padding(horizontal = 3.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (count > 99) "99+" else count.toString(),
+                                    color = scheme.onError,
+                                    fontSize = 8.5.sp, lineHeight = 11.sp, maxLines = 1,
+                                    fontWeight = FontWeight.Bold,
                                 )
-                            } else {
-                                Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.icon,
-                                    contentDescription = null,
-                                    tint = tint,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            item.badgeCount?.takeIf { it > 0 }?.let { count ->
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 1.dp, end = 4.dp)
-                                        .defaultMinSize(minWidth = 14.dp, minHeight = 14.dp)
-                                        .background(scheme.error, CircleShape)
-                                        .padding(horizontal = 3.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = if (count > 99) "99+" else count.toString(),
-                                        color = scheme.onError,
-                                        fontSize = 8.5.sp, lineHeight = 11.sp, maxLines = 1,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
                             }
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.sp,
-                            color = tint,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = item.label,
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        color = tint,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
@@ -294,13 +320,37 @@ internal fun AppNavigationRail(
 ) {
     val colors = wenkuColors()
     val scheme = MaterialTheme.colorScheme
+    val dark = colors.isDark
     Column(
         modifier = Modifier
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .width(AppRailWidth - 20.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .width(AppRailWidth - 16.dp)
+            .shadow(
+                elevation = 16.dp,
+                shape = PaperCrystal.Floating,
+                clip = false,
+                ambientColor = scheme.primary.copy(alpha = if (dark) 0.30f else 0.20f),
+                spotColor = scheme.primary.copy(alpha = if (dark) 0.34f else 0.24f),
+            )
             .clip(PaperCrystal.Floating)
-            .background(colors.panel)
-            .border(1.dp, scheme.outlineVariant, PaperCrystal.Floating)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        if (dark) Color(0xFF27233C).copy(alpha = 0.98f) else Color.White.copy(alpha = 0.98f),
+                        if (dark) Color(0xFF1B1830) else Color(0xFFF1EEFC),
+                    )
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        if (dark) Color.White.copy(alpha = 0.14f) else Color.White,
+                        scheme.outlineVariant.copy(alpha = if (dark) 0.55f else 0.85f),
+                    )
+                ),
+                PaperCrystal.Floating,
+            )
             .padding(6.dp)
             .testTag("app_tab_rail")
             .verticalScroll(rememberScrollState()),
@@ -309,12 +359,18 @@ internal fun AppNavigationRail(
         items.forEachIndexed { index, item ->
             val selected = index == selectedIndex
             val tint = if (selected) scheme.primary else colors.inkSecondary
+            val pill = Brush.verticalGradient(
+                listOf(
+                    scheme.primary.copy(alpha = if (dark) 0.34f else 0.18f),
+                    scheme.primary.copy(alpha = if (dark) 0.18f else 0.08f),
+                )
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(PaperCrystal.Small)
-                    .background(if (selected) scheme.primary.copy(alpha = if (colors.isDark) .22f else .10f) else Color.Transparent)
+                    .height(54.dp)
+                    .clip(PaperCrystal.Panel)
+                    .then(if (selected) Modifier.background(pill, PaperCrystal.Panel) else Modifier)
                     .semantics(mergeDescendants = true) {
                         role = Role.Tab
                         this.selected = selected

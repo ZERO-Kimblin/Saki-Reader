@@ -173,7 +173,7 @@ fun MascotPickerDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item(span = { GridItemSpan(3) }) {
-                        SectionTitle(tr("内置人物立绘"), tr("透明底 Q 版人物 · 离线可用 · 点击即切换"))
+                        SectionTitle(tr("内置人物立绘"), tr("透明底人物立绘 · 离线可用 · 点击即切换"))
                     }
 
                     // 默认紫发魔女（透明人物立绘）

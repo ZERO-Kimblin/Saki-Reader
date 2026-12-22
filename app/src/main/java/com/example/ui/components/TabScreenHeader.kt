@@ -234,7 +234,7 @@ fun CollapsingTabScreenHeader(
             .fillMaxWidth()
             .wrapContentWidth(Alignment.CenterHorizontally)
             .widthIn(max = maxWidth).fillMaxWidth()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
             .headerHeight(
                 padding = { 4.dp * (1f - collapse) * (1f - collapse) },
                 visible = { 1f - collapse },
@@ -262,14 +262,14 @@ fun CollapsingTabScreenHeader(
                 if (titleVisible) Column(Modifier.weight(1f).graphicsLayer { alpha = titleOpacity() }.then(if (onTitleClick != null) Modifier.pullOutClickable(onClick = onTitleClick) else Modifier)) {
                     Text(
                         text = title,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.onBackground else titleColor,
                         fontFamily = AppFonts.SansSerif,
-                        letterSpacing = (-0.4).sp,
+                        letterSpacing = (-0.7).sp,
                         modifier = Modifier.fillMaxWidth().wenkuTabTitle(0).graphicsLayer {
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(titlePivot, .5f)
-                            scaleX = 1f - (6f / 26f) * compact
+                            scaleX = 1f - (7f / 28f) * compact
                             scaleY = scaleX
                         },
                         maxLines = 1
@@ -277,11 +277,11 @@ fun CollapsingTabScreenHeader(
                     if (subtitle != null) {
                         Text(
                             text = subtitle,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = (if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else titleColor).copy(alpha = 0.78f),
-                            letterSpacing = 1.2.sp,
+                            color = (if (titleColor == Color.Unspecified) MaterialTheme.colorScheme.primary else titleColor).copy(alpha = 0.86f),
+                            letterSpacing = 0.5.sp,
                             maxLines = 1,
                             modifier = Modifier.fillMaxWidth()
                                 .graphicsLayer { alpha = subAlpha; clip = true }
