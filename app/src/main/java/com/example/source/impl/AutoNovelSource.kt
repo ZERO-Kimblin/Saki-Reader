@@ -60,23 +60,29 @@ class AutoNovelSource(
             .addPathSegment(parts[0]).addPathSegment(parts[1]).build()
     }
 
-    /** XKVI 反代镜像（与原站同路径/同数据，仅作原站被网络重置时的回退）。 */
-    private val mirrorBaseUrl: HttpUrl = "https://book.xkvi.top/".toHttpUrl()
+    /** 公开镜像（与原站同路径/同数据，仅作原站被重置或 TLS 握手失败时的回退）。 */
+    private val mirrorBaseUrls: List<HttpUrl> = listOf(
+        "https://book.xkvi.top/".toHttpUrl(),
+        "https://books.kotoban.top/".toHttpUrl(),
+    )
 
-    private fun withMirrorBase(url: HttpUrl): HttpUrl =
-        url.newBuilder().scheme(mirrorBaseUrl.scheme).host(mirrorBaseUrl.host).port(mirrorBaseUrl.port).build()
+    private fun withMirrorBase(url: HttpUrl, mirror: HttpUrl): HttpUrl =
+        url.newBuilder().scheme(mirror.scheme).host(mirror.host).port(mirror.port).build()
 
     private suspend fun json(url: HttpUrl): JSONObject {
         val candidates = buildList {
             add(url)
-            if (url.host.equals(baseUrl.host, ignoreCase = true)) add(withMirrorBase(url))
+            if (url.host.equals(baseUrl.host, ignoreCase = true)) {
+                mirrorBaseUrls.forEach { add(withMirrorBase(url, it)) }
+            }
         }
+        val failures = ArrayList<String>()
         var lastError: Exception? = null
         for (candidate in candidates) {
             try {
                 val request = Request.Builder().url(candidate).header("Accept", "application/json")
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/119.0.0.0 Mobile Safari/537.36")
-                    .header("Referer", baseUrl.toString()).build()
+                    .header("Referer", candidate.newBuilder().encodedPath("/").build().toString()).build()
                 return guestNovelIoRetry { http.newCall(request).executeCancellable().use { response ->
                     if (response.code == 401) throw SourceException.NetworkError(tr("Novelia 当前未开放免登录访问（HTTP 401），请稍后重试或换源"))
                     if (!response.isSuccessful) throw java.io.IOException("轻小说源返回 HTTP ${response.code}")
@@ -87,16 +93,40 @@ class AutoNovelSource(
             } catch (e: SourceException) {
                 // 401 等业务错误换线路也不会成功，直接返回原站结论。
                 if ((e.message.orEmpty()).contains("401")) throw e
+                failures += "${candidate.host}: ${e.message.orEmpty()}"
                 lastError = e
             } catch (e: java.io.IOException) {
+                failures += "${candidate.host}: ${e.message.orEmpty()}"
                 lastError = e
             }
         }
-        throw lastError ?: java.io.IOException(tr("轻小说源连接失败"))
+        throw SourceException.NetworkError(
+            tr("轻小说源连接失败（已尝试 %1\$d 个节点）：%2\$s").format(candidates.size, failures.joinToString("；").take(240)),
+            lastError
+        )
     }
 
-    private suspend fun json(url: HttpUrl, rules: ManagedNativeNovel?): JSONObject =
-        if (rules == null) json(url) else nativeHttp.json(url)
+    /**
+     * Managed response-name rules only rename JSON fields; requests and query values are fixed by
+     * this adapter. They must never bypass the user's proxy or the public mirrors.
+     */
+    private suspend fun json(url: HttpUrl, rules: ManagedNativeNovel?): JSONObject {
+        if (rules == null) return json(url)
+        return try {
+            json(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SourceException) {
+            if ((e.message.orEmpty()).contains("401")) throw e
+            try {
+                nativeHttp.json(url)
+            } catch (_: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                throw e
+            }
+        }
+    }
 
     private suspend fun detail(bookId: String, fresh: Boolean = false, rules: ManagedNativeNovel? = rules()): JSONObject =
         metadataMutex.withLock {

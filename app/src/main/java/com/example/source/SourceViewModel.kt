@@ -244,6 +244,19 @@ class SourceViewModel(
         return SourceNotice(buildImportStatus(result), failed = false)
     }
 
+    /** 导入书源仓库已经判定为兼容的纯规则源，避免重复网络请求和 JS 源误报。 */
+    suspend fun importYioveJson(json: String): SourceNotice {
+        val result = SourceImporter.importBatchFromJsonString(json)
+        if (result.imported.isEmpty()) {
+            val reason = result.skipped.firstOrNull()?.second ?: "未找到可导入的书源"
+            return SourceNotice(tr("导入失败：") + reason, failed = true)
+        }
+        result.imported.forEach { (source, rawJson) ->
+            sourceManager.registerSource(source, defaultEnabled = true, rawJson = rawJson)
+        }
+        return SourceNotice(buildImportStatus(result), failed = false)
+    }
+
     private fun buildImportStatus(result: SourceImporter.BatchImportResult): String {
         val base = "成功导入 ${result.importedCount} 个书源"
         return if (result.skippedCount > 0) {

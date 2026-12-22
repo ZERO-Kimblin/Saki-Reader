@@ -437,6 +437,7 @@ fun SourceManagementScreen(
         YioveSourceRepoScreen(
             onBack = { showYioveRepo = false },
             onImport = { url -> viewModel.importYioveSource(url) },
+            onImportJson = { json -> viewModel.importYioveJson(json) },
         )
         return
     }

@@ -4,9 +4,11 @@ import com.example.i18n.tr
 
 import com.example.ui.components.PullOutIconButton
 import com.example.ui.components.PullOutVisibility
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,9 +16,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import com.example.ui.components.pullOutSelectable
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -26,6 +30,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.example.ui.components.GlassCard
 import com.example.ui.wenku.WenkuMotion
@@ -47,91 +53,54 @@ internal fun DiscoverFilters(tabs: List<Pair<String, Boolean>>, onTab: (Int) -> 
     sidebar: Boolean = false,
     onStatus: (SerialStatus) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    GlassCard(Modifier.fillMaxWidth(), shape = PaperCrystal.Panel, contentPadding = PaddingValues(start = 10.dp, top = 4.dp, end = 10.dp, bottom = 6.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // Preserve all three primary detents on small screens and at large font scales.
-            // Source/category actions get their own row before competing with the measured rail.
-            val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-            val stacked = maxWidth < 288.dp || (scale > 1.4f && maxWidth < 360.dp) ||
-                (tabs.sumOf { it.first.length } > 12 && maxWidth < 454.dp)
-            val sourceCap = if (maxWidth >= 600.dp) 220.dp else 128.dp
-            val filterCount = selected.size + if (statuses.isNotEmpty() && status != SerialStatus.ALL) 1 else 0
-            val categoryButton: @Composable (Modifier) -> Unit = { modifier ->
-                WenkuTextButton(tr("分类") + if (selected.isNotEmpty()) " " + selected.size else "",
-                    onCategory, modifier, selected = filterCount > 0, compact = true, wenkuSymbol = WenkuSymbol.Filter)
-            }
-            val refreshButton: @Composable () -> Unit = {
+    var directoryOpen by remember { mutableStateOf(false) }
+    var openGroup by rememberSaveable { mutableStateOf("source") }
+    GlassCard(Modifier.fillMaxWidth(), shape = PaperCrystal.Panel, contentPadding = PaddingValues(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 6.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DiscoverMotionRail(
+                    DiscoverRail.Dimension, tabs.map { it.first }, tabs.indexOfFirst { it.second },
+                    Modifier.weight(1f).testTag("discover_dimension_tabs"), dimensionPhase, onTab,
+                )
+                WenkuTextButton(tr("目录"), { directoryOpen = !directoryOpen }, Modifier.heightIn(min = 48.dp),
+                    selected = directoryOpen, compact = true, wenkuSymbol = WenkuSymbol.Contents)
                 PullOutIconButton(icon = Icons.Outlined.Refresh, contentDescription = tr("刷新发现"),
                     onClick = onRefresh, enabled = !refreshing, glyphSize = 18.dp, tint = colors.onSurfaceVariant)
             }
-            if (sidebar) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                WenkuTextButton(source, onSource, Modifier.fillMaxWidth().heightIn(min = 48.dp), wenkuSymbol = WenkuSymbol.Folder)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    categoryButton(Modifier.weight(1f).heightIn(min = 48.dp))
-                    refreshButton()
-                }
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tabs.forEachIndexed { index, tab -> DiscoverChip(tab.first, tab.second, { onTab(index) }, modifier = Modifier.heightIn(min = 48.dp)) }
-                }
-                if (sorts.size != 1 || sorts.single() != (source to true)) androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    sorts.forEachIndexed { index, sort -> DiscoverChip(sort.first, sort.second, { onSort(index) }, modifier = Modifier.heightIn(min = 48.dp)) }
-                }
-                if (statuses.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(
-                    Modifier.testTag("discover_status_filters"), horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    statuses.forEach { choice -> DiscoverChip(if (choice == SerialStatus.UNKNOWN) tr("未标注") else choice.label,
-                        choice == status, { onStatus(choice) }, modifier = Modifier.heightIn(min = 48.dp)) }
-                }
-            } else Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DiscoverMotionRail(
-                        DiscoverRail.Dimension, tabs.map { it.first }, tabs.indexOfFirst { it.second },
-                        Modifier.weight(1f).testTag("discover_dimension_tabs"), dimensionPhase, onTab,
-                    )
-                    if (stacked) refreshButton()
-                    else WenkuTextButton(source, onSource, Modifier.widthIn(max = sourceCap),
-                        compact = true, wenkuSymbol = WenkuSymbol.Folder)
-                }
-                HorizontalDivider(thickness = .5.dp, color = colors.outline.copy(alpha = .24f))
-                if (stacked) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WenkuTextButton(source, onSource, Modifier.weight(1.15f), compact = true, wenkuSymbol = WenkuSymbol.Folder)
-                    categoryButton(Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Keep a long source chart scrolled while a choice loads, but don't
-                    // carry its offset to another source or another list of choices.
-                    val sortScroll = key(source, tabs.indexOfFirst { it.second }, sorts.map { it.first }) {
-                        rememberScrollState()
+            AnimatedVisibility(visible = directoryOpen, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiscoverDirectoryGroup(tr("书源"), source, openGroup == "source", { openGroup = "source" }) {
+                        WenkuTextButton(source, onSource, Modifier.fillMaxWidth().heightIn(min = 48.dp), wenkuSymbol = WenkuSymbol.Folder)
                     }
-                    Row(Modifier.weight(1f).horizontalScroll(sortScroll),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // A sole feed named after the source is not a second choice.
-                        if (sorts.size != 1 || sorts.single() != (source to true)) {
-                            DiscoverMotionRail(DiscoverRail.Sort, sorts.map { it.first }, sorts.indexOfFirst { it.second },
-                                onSelect = onSort)
+                    DiscoverDirectoryGroup(tr("分类"),
+                        if (selected.isEmpty()) tr("全部") else tr("已选 %d 项").format(selected.size),
+                        openGroup == "category", { openGroup = "category" }) {
+                        WenkuTextButton(tr("打开分类目录"), onCategory, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            wenkuSymbol = WenkuSymbol.Filter)
+                        if (selected.isNotEmpty()) {
+                            DiscoverFilterChips(selected, onRemove, Modifier.fillMaxWidth())
+                            WenkuTextButton(tr("清除分类"), onClear, compact = true, wenkuSymbol = WenkuSymbol.CloseCircle)
                         }
                     }
-                    if (!stacked) {
-                        categoryButton(Modifier)
-                        refreshButton()
+                    DiscoverDirectoryGroup(tr("排序"),
+                        sorts.firstOrNull { it.second }?.first ?: sorts.firstOrNull()?.first ?: tr("默认"),
+                        openGroup == "sort", { openGroup = "sort" }) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sorts.forEachIndexed { index, sort ->
+                                DiscoverChip(sort.first, sort.second, { onSort(index) }, modifier = Modifier.heightIn(min = 48.dp))
+                            }
+                        }
                     }
-                }
-                if (statuses.isNotEmpty()) {
-                    Box(Modifier.testTag("discover_status_filters").horizontalScroll(rememberScrollState()).drawBehind {
-                        val h = 32.dp.toPx().coerceAtMost(size.height)
-                        drawRoundRect(colors.surfaceVariant.copy(alpha = .35f),
-                            topLeft = Offset(0f, (size.height - h) / 2), size = Size(size.width, h), cornerRadius = CornerRadius(h / 2))
-                    }.padding(horizontal = 2.dp)) {
-                        DiscoverMotionRail(
-                            DiscoverRail.Status,
-                            statuses.map { if (it == SerialStatus.UNKNOWN) tr("未标注") else it.label },
-                            statuses.indexOf(status),
-                        ) { onStatus(statuses[it]) }
+                    if (statuses.isNotEmpty()) DiscoverDirectoryGroup(tr("状态"),
+                        if (status == SerialStatus.ALL) tr("全部") else status.label,
+                        openGroup == "status", { openGroup = "status" }) {
+                        FlowRow(Modifier.testTag("discover_status_filters"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            statuses.forEach { choice ->
+                                DiscoverChip(if (choice == SerialStatus.UNKNOWN) tr("未标注") else choice.label,
+                                    choice == status, { onStatus(choice) }, modifier = Modifier.heightIn(min = 48.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -145,6 +114,42 @@ internal fun DiscoverFilters(tabs: List<Pair<String, Boolean>>, onTab: (Int) -> 
         }
         statusHint?.let { Text(it, Modifier.padding(top = 4.dp, bottom = 2.dp).testTag("discover_status_hint"),
             fontSize = 12.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant) }
+    }
+}
+
+/** 二级展开的玻璃目录组：标题常驻，内容用纵向展开/淡入的扁平动效呈现。 */
+@Composable
+private fun DiscoverDirectoryGroup(
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "discoverDirectoryArrow")
+    GlassCard(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(0.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .pullOutSelectable(expanded, remember { MutableInteractionSource() }, indication = null,
+                    role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(summary, fontSize = 11.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, null,
+                modifier = androidx.compose.ui.Modifier.graphicsLayer { rotationZ = rotation },
+                tint = colors.onSurfaceVariant)
+        }
+        AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+        }
     }
 }
 

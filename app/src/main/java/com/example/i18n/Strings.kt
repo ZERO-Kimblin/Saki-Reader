@@ -324,6 +324,13 @@ private fun coverEnglishDictionary(): Map<String, String> = mapOf(
     "无法恢复自定义书封" to "Could not restore custom covers",
     "无法恢复书内插图" to "Could not restore illustrations",
     "部分自定义书封缺失，将使用默认封面" to "Some custom covers are missing. Their defaults will be used.",
+    "导入可在线阅读 (%d)" to "Import readable (%d)",
+    "暂不支持" to "Unsupported",
+    "打开分类目录" to "Open categories",
+    "清除分类" to "Clear categories",
+    "已选 %d 项" to "%d selected",
+    "轻小说源连接失败（已尝试 %1\$d 个节点）：%2\$s" to "Light-novel source unreachable (%1\$d nodes tried): %2\$s",
+    "中文文库在线阅读下载失败 HTTP %d" to "Wenku8 online reader download failed (HTTP %d)",
 )
 
 

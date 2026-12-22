@@ -154,10 +154,10 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     val sourceCatalog by com.example.source.sync.ManagedSourceCatalogRegistry.updates.collectAsStateWithLifecycle()
     val sources = all.filter(partition::accepts)
     var sourceId by rememberSaveable { mutableStateOf(store.string("last_source", "aggregate")) }
-    var dimension by rememberSaveable { mutableStateOf(DiscoverDimension.entries.firstOrNull {
-        it in listOf(DiscoverDimension.UPDATES, DiscoverDimension.RANKING) && it.name == store.string("last_dimension", "UPDATES") } ?: DiscoverDimension.UPDATES) }
+    // 浏览结果只保留「更新」；排行榜从通用发现结果中移除，漫画源自带的榜单菜单仍可单独进入。
+    var dimension by rememberSaveable { mutableStateOf(DiscoverDimension.UPDATES) }
     LaunchedEffect(dimension) {
-        if (dimension !in listOf(DiscoverDimension.UPDATES, DiscoverDimension.RANKING)) dimension = DiscoverDimension.UPDATES
+        if (dimension != DiscoverDimension.UPDATES) dimension = DiscoverDimension.UPDATES
     }
     var range by rememberSaveable { mutableStateOf(store.string("range_${dimension.name}", dimension.ranges.first()).takeIf { it in dimension.ranges } ?: dimension.ranges.first()) }
     val layout = remember(store, revision) { store.layout() }
@@ -445,7 +445,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
 
     val activeSources = sources.filter { enabled[it.id] != false && (sourceId == "aggregate" || it.id == sourceId) }
     val currentCatalogs = activeSources.mapNotNull { state.catalogs[it.id] }
-    val availableDimensions = listOf(DiscoverDimension.UPDATES, DiscoverDimension.RANKING).filter { d -> sourceId == "aggregate" || currentCatalogs.isEmpty() || currentCatalogs.any { it.ranges(d).isNotEmpty() || it.feeds.any { f -> f.kind == null } } }
+    val availableDimensions = listOf(DiscoverDimension.UPDATES).filter { d -> sourceId == "aggregate" || currentCatalogs.isEmpty() || currentCatalogs.any { it.ranges(d).isNotEmpty() || it.feeds.any { f -> f.kind == null } } }
     val availableRanges = dimension.ranges.filter { r -> sourceId == "aggregate" || currentCatalogs.isEmpty() || currentCatalogs.any { r in it.ranges(dimension) || it.feeds.any { f -> f.kind == null } } }
     LaunchedEffect(sourceId, state.loading, availableDimensions, availableRanges, nativeFeed, nativeCategory, comicMenu) {
         if (sourceId == "aggregate" || state.loading || disabled) return@LaunchedEffect
@@ -757,8 +757,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                             val noPicks = sourceId == "aggregate" && nativeFeed == "native" &&
                                 activeSources.isNotEmpty() && activeSources.all { state.notices[it.id] == tr("该站未提供独立推荐") }
                             val dateWindow = !native && dimension == DiscoverDimension.UPDATES && range != "最新"
-                            val alternative = if (currentCatalogs.any { it.ranges(DiscoverDimension.UPDATES).isNotEmpty() })
-                                DiscoverDimension.UPDATES else DiscoverDimension.RANKING
+                            val alternative = DiscoverDimension.UPDATES
                             val filtered = selected.isNotEmpty() || statusFilter != SerialStatus.ALL
                             val canSearch = state.more.isNotEmpty()
                             val manage = disabled || login

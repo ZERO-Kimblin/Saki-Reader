@@ -212,7 +212,10 @@ class MainActivity : ComponentActivity() {
         com.example.library.ZLibraryNodeManager.restoreSelection(applicationContext)
         // 卡片微调 v2 默认档：一次性迁移（幂等）必须在 setContent 之前完成，
         // 避免在组合期执行持久化副作用
-        com.example.data.PreferencesManager(this).migrateCardTweaksDefaultsV2()
+        com.example.data.PreferencesManager(this).apply {
+            migrateCardTweaksDefaultsV2()
+            migrateCardTweaksDefaultsV3()
+        }
         // 界面语言：在 setContent 之前恢复，避免首帧先渲染中文再跳成英文。
         com.example.i18n.syncReaderLanguage(this)
         // 冷启动兜底：清空书架分享的"用完即焚"临时文件，防止异常残留堆积

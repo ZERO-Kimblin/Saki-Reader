@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,8 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.i18n.tr
 import com.example.source.SourceNotice
+import com.example.source.yiove.YioveCompatibility
+import com.example.source.yiove.YioveImportPreview
 import com.example.source.yiove.YioveSourceApi
 import com.example.source.yiove.YioveSourceItem
+import com.example.ui.components.GlassCard
 import com.example.ui.wenku.WenkuPillButton
 import kotlinx.coroutines.launch
 
@@ -63,6 +66,7 @@ import kotlinx.coroutines.launch
 fun YioveSourceRepoScreen(
     onBack: () -> Unit,
     onImport: suspend (String) -> SourceNotice,
+    onImportJson: suspend (String) -> SourceNotice,
 ) {
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
@@ -70,6 +74,7 @@ fun YioveSourceRepoScreen(
     var page by rememberSaveable { mutableIntStateOf(1) }
     var reload by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<YioveSourceItem>>(emptyList()) }
+    var preview by remember { mutableStateOf<YioveImportPreview?>(null) }
     var pages by remember { mutableIntStateOf(1) }
     var total by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
@@ -89,6 +94,11 @@ fun YioveSourceRepoScreen(
         }.onFailure {
             items = emptyList()
             error = it.message ?: tr("书源仓库连接失败")
+        }
+        if (items.isNotEmpty()) {
+            preview = YioveSourceApi.preview(page, YioveSourceApi.PAGE_SIZE, activeQuery.ifBlank { null }).getOrNull()
+        } else {
+            preview = null
         }
         loading = false
     }
@@ -178,19 +188,18 @@ fun YioveSourceRepoScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 WenkuPillButton(
-                    text = if (batchBusy) tr("导入中…") else tr("导入本页"),
+                    text = if (batchBusy) tr("导入中…") else
+                        tr("导入可在线阅读 (%d)").format(preview?.compatibleCount ?: 0),
                     onClick = {
-                        if (batchBusy) return@WenkuPillButton
+                        val json = preview?.compatibleJson?.takeIf { it.isNotBlank() } ?: return@WenkuPillButton
                         batchBusy = true
                         scope.launch {
-                            val url = if (activeQuery.isBlank()) YioveSourceApi.pageImportUrl(page, YioveSourceApi.PAGE_SIZE)
-                            else YioveSourceApi.searchImportUrl(page, YioveSourceApi.PAGE_SIZE, activeQuery)
-                            notice = onImport(url)
+                            notice = onImportJson(json)
                             batchBusy = false
                         }
                     },
-                    primary = false,
-                    enabled = !batchBusy && !loading && items.isNotEmpty(),
+                    primary = true,
+                    enabled = !batchBusy && !loading && (preview?.compatibleCount ?: 0) > 0,
                 )
             }
             when {
@@ -213,11 +222,14 @@ fun YioveSourceRepoScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(items, key = { it.id }) { item ->
+                    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+                        val compatibility = preview?.items?.getOrNull(index)
+                            ?: preview?.items?.firstOrNull { it.name == item.name || it.name in item.name || item.name in it.name }
                         YioveSourceCard(
                             item = item,
+                            compatibility = compatibility,
                             busy = item.id in busyIds,
-                            enabled = !batchBusy && !loading,
+                            enabled = !batchBusy && !loading && compatibility?.compatible != false,
                             onImport = {
                                 if (item.id in busyIds) return@YioveSourceCard
                                 busyIds = busyIds + item.id
@@ -270,16 +282,16 @@ fun YioveSourceRepoScreen(
 @Composable
 private fun YioveSourceCard(
     item: YioveSourceItem,
+    compatibility: YioveCompatibility?,
     busy: Boolean,
     enabled: Boolean,
     onImport: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-            .clickable(enabled = enabled && !busy, onClick = onImport)
-            .padding(14.dp),
+    GlassCard(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(14.dp),
+        onClick = if (enabled && !busy) onImport else null,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -308,7 +320,11 @@ private fun YioveSourceCard(
             }
             Spacer(Modifier.width(8.dp))
             WenkuPillButton(
-                text = if (busy) tr("导入中…") else tr("导入"),
+                text = when {
+                    busy -> tr("导入中…")
+                    compatibility?.compatible == false -> tr("暂不支持")
+                    else -> tr("导入")
+                },
                 onClick = onImport,
                 primary = true,
                 enabled = enabled && !busy,
@@ -331,20 +347,25 @@ private fun YioveSourceCard(
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
         )
+        if (compatibility?.compatible == false) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                compatibility.reason.orEmpty(),
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 /** 书源管理页中的入口卡：打开阅读（Legado）书源仓库。 */
 @Composable
 fun YioveRepoEntryCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    GlassCard(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp), onClick = onClick) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
@@ -369,5 +390,6 @@ fun YioveRepoEntryCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
             )
         }
         Text(tr("进入"), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+      }
     }
 }

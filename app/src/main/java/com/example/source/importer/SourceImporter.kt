@@ -72,6 +72,41 @@ object SourceImporter {
     /** 批量导入（支持单源或 JSON 数组），返回导入成功与跳过的明细。 */
     fun importBatchFromJsonString(jsonStr: String): BatchImportResult = parseBatch(jsonStr)
 
+    /**
+     * 过滤出当前版本真正可导入的纯规则书源。用于书源仓库在展示/导入前剔除 JS/WebView 源，
+     * 避免用户点击后只看到笼统的“导入失败”。返回的 JSON 字符串可直接交给批量导入。
+     */
+    fun compatibleSourcesJson(jsonStr: String): Pair<String, List<String>> {
+        val trimmed = jsonStr.trim()
+        val compatible = JSONArray()
+        val skipped = ArrayList<String>()
+        if (trimmed.isEmpty()) return "" to listOf("JSON 内容为空")
+        try {
+            if (trimmed.startsWith("[")) {
+                val array = JSONArray(trimmed)
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val reason = sourceIncompatibility(obj)
+                    if (reason == null) compatible.put(obj) else skipped.add(reason)
+                }
+            } else {
+                val obj = JSONObject(trimmed)
+                val reason = sourceIncompatibility(obj)
+                if (reason == null) compatible.put(obj) else skipped.add(reason)
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return "" to listOf("解析失败: ${e.message}")
+        }
+        return compatible.toString() to skipped
+    }
+
+    /** null 表示当前版本可导入；否则返回可直接展示的跳过原因。 */
+    fun sourceIncompatibility(obj: JSONObject): String? {
+        val converted = convertOne(obj) ?: return "未知书源格式"
+        return if (converted.source == null) converted.reason ?: "未知原因" else null
+    }
+
     suspend fun importFromUri(context: Context, uri: Uri): SourceResult<Pair<JsonBookSource, String>> =
         withContext(Dispatchers.IO) {
             try {

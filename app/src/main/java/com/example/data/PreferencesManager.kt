@@ -396,6 +396,25 @@ class PreferencesManager(context: Context) {
             .apply()
     }
 
+    /**
+     * v1.4.4：更明确的高斯玻璃 + 扁平化默认档（强模糊、低倾斜、轻按压）。
+     * 仅一次迁移，用户之后仍可在外观设置里逐项调整。
+     */
+    fun migrateCardTweaksDefaultsV3() {
+        if (prefs.getBoolean("card_tweaks_migrated_v3", false)) return
+        prefs.edit()
+            .putFloat("card_blur_dp", 28f)
+            .putFloat("card_corner_dp", 20f)
+            .putFloat("card_tilt_deg", 2f)
+            .putFloat("card_cam_mult", 8f)
+            .putFloat("card_tint_mix", 0.12f)
+            .putFloat("card_press_s", 0.75f)
+            .putFloat("card_press_r", 1f)
+            .putFloat("card_alpha", 0.96f)
+            .putBoolean("card_tweaks_migrated_v3", true)
+            .apply()
+    }
+
     var hasSeenOnboarding: Boolean
         get() = prefs.getBoolean("has_seen_onboarding", false)
         set(value) = prefs.edit().putBoolean("has_seen_onboarding", value).apply()

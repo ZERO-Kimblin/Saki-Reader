@@ -21,14 +21,28 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
+import org.jsoup.parser.Parser
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.URLDecoder
+import java.nio.charset.Charset
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 
-/** Public Chinese EPUB catalogue. Resolve temporary storage links only when the worker downloads. */
+/** Public Chinese EPUB catalogue. EPUB chapters are parsed for online reading without adding a local book. */
 class Wenku8LibrarySource(
     context: Context,
     private val baseUrl: HttpUrl = "https://wenku8.ywy.moe/".toHttpUrl(),
     client: OkHttpClient? = null
-) : UpdatableNovelSource {
+) : ComicSource, UpdatableNovelSource {
     override val id = "wenku8_library"
     override val name = "Wenku8 Library"
     override suspend fun getShareUrl(bookId: String): String {
@@ -36,12 +50,21 @@ class Wenku8LibrarySource(
         return baseUrl.newBuilder().addPathSegment("books").addPathSegment(bookId).build().toString()
     }
     override suspend fun getCoverHeaders(url: String) = mapOf("Referer" to baseUrl.toString())
-    override val capabilities = SourceCapabilities(supportEbook = true)
-    private val http = client ?: JsSourceProxy.failoverClient(context.applicationContext,
+    override val capabilities = SourceCapabilities(supportEbook = true, supportOnlineText = true)
+    override val supportsInlineArtwork = true
+    private val appContext = context.applicationContext
+    private val http = client ?: JsSourceProxy.failoverClient(appContext,
         SharedHttpTransport.builder().connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build())
+            .readTimeout(20, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build())
     private val nativeHttp by lazy { ManagedNativeNovelTransport(setOf(baseUrl.host), client) }
     private fun rules() = ManagedSourceCatalogRegistry.currentNativeNovel(id)
+
+    private data class OnlineChapter(val id: String, val title: String, val href: String, val volume: String?, val order: Int)
+    private data class OnlineEpub(val file: File, val modified: Long, val opfDir: String, val chapters: List<OnlineChapter>)
+    private val epubDir = File(appContext.cacheDir, "wenku8-online")
+    private val epubCache = LruCache<String, OnlineEpub>(4)
+    private val epubLocks = HashMap<String, Mutex>()
+    private fun epubLock(bookId: String): Mutex = synchronized(epubLocks) { epubLocks.getOrPut(bookId) { Mutex() } }
     private data class CacheKey(val id: String, val rules: ManagedNativeNovel?)
     private data class Cached(val at: Long, val json: JSONObject)
     private val cache = LruCache<CacheKey, Cached>(16)
@@ -143,6 +166,222 @@ class Wenku8LibrarySource(
             DownloadInfo(ManagedPublicTransfer.bookUrl(link, "epub"), "$title.epub", "epub")
         }
     }
+    // ── 在线阅读：EPUB → 章节目录 / 正文 / 插图（不写入书架） ──────────────
+    private suspend fun ensureEpub(bookId: String): File = withContext(Dispatchers.IO) {
+        if (!epubDir.exists() && !epubDir.mkdirs()) throw IOException("无法创建文库在线缓存目录")
+        val target = File(epubDir, "book-$bookId.epub")
+        val age = System.currentTimeMillis() - target.lastModified()
+        if (target.exists() && target.length() > 1024 && age in 0..(7 * 24 * 60 * 60 * 1000L)) return@withContext target
+        val partial = File(epubDir, "book-$bookId.epub.part")
+        try {
+            val url = bookUrl(bookId).newBuilder().addPathSegment("download").build()
+            val request = Request.Builder().url(url).header("Referer", baseUrl.toString())
+                .header("Accept", "application/octet-stream").build()
+            http.newCall(request).executeCancellable().use { response ->
+                if (!response.isSuccessful) throw SourceException.NetworkError(tr("中文文库在线阅读下载失败 HTTP ${response.code}"))
+                val body = response.body ?: throw IOException("文库 EPUB 响应为空")
+                var total = 0L
+                body.byteStream().use { input -> FileOutputStream(partial).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > 300L * 1024 * 1024) throw IOException("文库 EPUB 超过 300MB，已中止")
+                        output.write(buffer, 0, read)
+                    }
+                } }
+                if (total < 1024) throw IOException("文库 EPUB 内容过短")
+            }
+            if (target.exists() && !target.delete()) throw IOException("无法覆盖文库在线缓存")
+            if (!partial.renameTo(target)) throw IOException("无法写入文库在线缓存")
+            target
+        } catch (e: CancellationException) {
+            partial.delete()
+            throw e
+        } catch (e: Exception) {
+            partial.delete()
+            throw e
+        }
+    }
+
+    private fun normalizeEntry(base: String, href: String): String {
+        val raw = try {
+            URLDecoder.decode(href.substringBefore('#').substringBefore('?'), "UTF-8")
+        } catch (_: Exception) { href.substringBefore('#').substringBefore('?') }
+        val combined = if (base.isBlank() || raw.startsWith("/")) raw.trimStart('/') else "$base/$raw"
+        val parts = java.util.ArrayDeque<String>()
+        combined.split('/').forEach { part -> when (part) {
+            "", "." -> Unit
+            ".." -> parts.pollLast()
+            else -> parts.addLast(part)
+        } }
+        return parts.joinToString("/")
+    }
+
+    private fun readZipText(zip: ZipFile, entry: ZipEntry): String {
+        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+        val utf8 = String(bytes, Charsets.UTF_8)
+        if ('\uFFFD' !in utf8) return utf8
+        return try { String(bytes, Charset.forName("GB18030")) } catch (_: Exception) { utf8 }
+    }
+
+    private fun parseNcx(doc: Document, opfDir: String, titles: MutableMap<String, String>, volumes: MutableMap<String, String>) {
+        fun walk(parent: Element, parentTitle: String?) {
+            parent.children().filter { it.tagName().equals("navPoint", ignoreCase = true) }.forEach { point ->
+                val label = point.selectFirst("navLabel > text")?.text()?.trim().orEmpty()
+                val src = point.selectFirst("content")?.attr("src").orEmpty()
+                val key = normalizeEntry(opfDir, src)
+                if (key.isNotBlank() && label.isNotBlank()) {
+                    titles.putIfAbsent(key, label)
+                    if (!parentTitle.isNullOrBlank() && parentTitle != label) volumes.putIfAbsent(key, parentTitle)
+                }
+                if (point.children().any { it.tagName().equals("navPoint", ignoreCase = true) }) walk(point, label)
+            }
+        }
+        doc.selectFirst("navMap")?.let { walk(it, null) }
+    }
+
+    private fun parseNav(doc: Document, opfDir: String, titles: MutableMap<String, String>) {
+        doc.select("nav a[href]").forEach { a ->
+            val key = normalizeEntry(opfDir, a.attr("href"))
+            val label = a.text().trim()
+            if (key.isNotBlank() && label.isNotBlank()) titles.putIfAbsent(key, label)
+        }
+    }
+
+    private fun parseEpub(file: File, bookId: String): OnlineEpub = ZipFile(file).use { zip ->
+        val container = zip.getEntry("META-INF/container.xml")
+            ?: throw SourceException.ParseError("文库 EPUB 缺少 container.xml")
+        val containerDoc = Jsoup.parse(readZipText(zip, container), "", Parser.xmlParser())
+        val opfPath = containerDoc.selectFirst("rootfile")?.attr("full-path")?.takeIf(String::isNotBlank)
+            ?: throw SourceException.ParseError("文库 EPUB 缺少 OPF 路径")
+        val opfEntry = zip.getEntry(opfPath) ?: throw SourceException.ParseError("文库 EPUB 缺少 OPF 文件")
+        val opfDir = opfPath.substringBeforeLast('/', "")
+        val opfDoc = Jsoup.parse(readZipText(zip, opfEntry), "", Parser.xmlParser())
+        val manifest = HashMap<String, String>()
+        opfDoc.select("manifest > item").forEach { item ->
+            manifest[item.attr("id")] = item.attr("href")
+        }
+        val titles = LinkedHashMap<String, String>()
+        val volumes = HashMap<String, String>()
+        val navHref = opfDoc.selectFirst("manifest > item[properties~=(^| )nav( |$)]")?.attr("href")
+            ?: opfDoc.selectFirst("manifest > item[media-type=application/x-dtbncx+xml]")?.attr("href")
+        if (!navHref.isNullOrBlank()) {
+            val navEntry = zip.getEntry(normalizeEntry(opfDir, navHref))
+            if (navEntry != null) {
+                val navDoc = Jsoup.parse(readZipText(zip, navEntry), "", Parser.xmlParser())
+                if (navEntry.name.endsWith(".ncx", ignoreCase = true)) parseNcx(navDoc, opfDir, titles, volumes)
+                else parseNav(navDoc, opfDir, titles)
+            }
+        }
+        val chapters = ArrayList<OnlineChapter>()
+        opfDoc.select("spine > itemref").forEach { ref ->
+            val href = manifest[ref.attr("idref")] ?: return@forEach
+            val entryName = normalizeEntry(opfDir, href)
+            if (zip.getEntry(entryName) == null) return@forEach
+            val title = titles[entryName]?.takeIf(String::isNotBlank)
+                ?: Jsoup.parse(readZipText(zip, zip.getEntry(entryName)), "", Parser.xmlParser())
+                    .selectFirst("title")?.text()?.trim()
+                ?: return@forEach
+            chapters.add(OnlineChapter("$bookId/${chapters.size}", title, entryName, volumes[entryName], chapters.size))
+        }
+        if (chapters.isEmpty()) throw SourceException.ParseError("文库 EPUB 未解析出章节")
+        OnlineEpub(file, file.lastModified(), opfDir, chapters)
+    }
+
+    private suspend fun epubIndex(bookId: String): OnlineEpub = withContext(Dispatchers.IO) {
+        val file = ensureEpub(bookId)
+        epubCache.get(bookId)?.takeIf { it.file == file && it.modified == file.lastModified() }?.let { return@withContext it }
+        epubLock(bookId).withLock {
+            epubCache.get(bookId)?.takeIf { it.file == file && it.modified == file.lastModified() }?.let { return@withContext it }
+            parseEpub(file, bookId).also { epubCache.put(bookId, it) }
+        }
+    }
+
+    private fun extractImage(zip: ZipFile, entryName: String, chapterHref: String): File? {
+        val base = chapterHref.substringBeforeLast('/', "")
+        val name = normalizeEntry(base, entryName)
+        val entry = zip.getEntry(name) ?: zip.getEntry(entryName) ?: return null
+        if (!epubDir.exists() && !epubDir.mkdirs()) return null
+        val imageDir = File(epubDir, "images")
+        if (!imageDir.exists() && !imageDir.mkdirs()) return null
+        val ext = entryName.substringAfterLast('.', "jpg").lowercase().takeIf { it.length in 3..5 } ?: "jpg"
+        val digest = MessageDigest.getInstance("MD5").digest(name.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val out = File(imageDir, "$digest.$ext")
+        if (out.exists() && out.length() == entry.size) return out
+        zip.getInputStream(entry).use { input -> FileOutputStream(out).use { output -> input.copyTo(output, 64 * 1024) } }
+        return out
+    }
+
+    private fun chapterContent(index: OnlineEpub, chapter: OnlineChapter): NovelChapterContent = ZipFile(index.file).use { zip ->
+        val entry = zip.getEntry(chapter.href) ?: throw SourceException.ParseError("文库章节文件缺失")
+        val doc = Jsoup.parse(readZipText(zip, entry), "", Parser.xmlParser())
+        val body = doc.selectFirst("body") ?: doc
+        val blocks = ArrayList<NovelChapterBlock>()
+        val pending = StringBuilder()
+        fun flush(heading: Boolean = false) {
+            val text = pending.toString().replace('\u3000', ' ').replace(Regex("\\s+"), " ").trim()
+            pending.setLength(0)
+            if (text.isBlank()) return
+            val last = blocks.lastIndex
+            if (heading && last >= 0 && blocks[last].imageUrl == null) {
+                blocks[last] = blocks[last].copy(isHeading = true)
+            } else {
+                blocks.add(NovelChapterBlock(text = text, isHeading = heading))
+            }
+        }
+        val skipTags = setOf<String>("script", "style", "head")
+        val boundaryTags = setOf<String>("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "br", "section", "article")
+        val headingTags = setOf<String>("h1", "h2", "h3", "h4", "h5", "h6")
+        fun walk(node: Node) {
+            when (node) {
+                is TextNode -> pending.append(node.text())
+                is Element -> {
+                    val tag = node.tagName().lowercase()
+                    if (tag in skipTags) return
+                    if (tag == "img") {
+                        flush()
+                        val src = node.attr("src").ifBlank { node.attr("data-src") }
+                        if (src.isNotBlank()) {
+                            extractImage(zip, src, chapter.href)?.let { file ->
+                                blocks.add(NovelChapterBlock(imageUrl = file.toURI().toString()))
+                            }
+                        }
+                        return
+                    }
+                    node.childNodes().forEach(::walk)
+                    if (tag in boundaryTags) flush(tag in headingTags)
+                }
+                else -> node.childNodes().forEach(::walk)
+            }
+        }
+        walk(body)
+        flush()
+        if (blocks.isEmpty()) throw SourceException.ParseError("文库章节正文为空")
+        if (blocks.firstOrNull()?.text != chapter.title) {
+            blocks.add(0, NovelChapterBlock(text = chapter.title, isHeading = true))
+        }
+        NovelChapterContent(blocks.joinToString("\n\n") { it.text }, blocks)
+    }
+
+    override suspend fun getChapters(bookId: String) = result {
+        epubIndex(bookId).chapters.map { ComicChapter(it.id, it.title, it.volume, it.order.toFloat()) }
+    }
+
+    override suspend fun getChapterImages(chapterId: String) = result { emptyList<String>() }
+
+    override suspend fun getChapterContent(chapterId: String) = result {
+        val bookId = chapterId.substringBefore('/')
+        val position = chapterId.substringAfter('/').toIntOrNull()
+            ?: throw SourceException.ParseError(tr("无效的文库章节标识"))
+        val index = epubIndex(bookId)
+        val chapter = index.chapters.getOrNull(position)
+            ?: throw SourceException.ParseError(tr("文库章节不存在"))
+        chapterContent(index, chapter)
+    }
+
     override suspend fun login(credential: LoginCredential) = SourceResult.Success(true)
     override suspend fun logout() = Unit
     override suspend fun isLoggedIn() = true
