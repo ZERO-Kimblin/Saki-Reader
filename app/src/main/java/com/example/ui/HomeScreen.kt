@@ -279,6 +279,7 @@ fun HomeScreen(
     categoryModel: com.example.MainViewModel? = null,
     onGoToPrivacySettings: () -> Unit = onSettingsClick,
     /* ══════════════ Saki Reader：书架「本地 / 云端收藏」切换 ══════════════ */
+    cloudSlotForShelf: (@Composable () -> Unit)? = null,
     shelfShowsCloud: Boolean = false,
     onToggleCloud: () -> Unit = {},
     cloudSlot: (@Composable () -> Unit)? = null,
@@ -1159,7 +1160,7 @@ fun HomeScreen(
                     // grants and the content generation before invoking destructive callbacks.
                     if (pending.grants != categoryModel?.categoryGrants() || pending.epoch != ContentMutationGate.epoch)
                         return@remove
-                    if (fav) onRemoveFavorites(remoteRows.map { it.key })
+                    if (fav) onRemoveFavorites?.invoke(remoteRows.map { it.key })
                     else onDeleteDownloads?.invoke(matches, pending.keys.size)
                 }
                 shelfSelection.exitSelection()
@@ -1384,11 +1385,27 @@ fun HomeScreen(
                                         }
                                     }.filter { it.isComic == (shelfKind == "comic") }
                                 },
-                                favoriteItems = remember(favoriteItems, shelfKind) {
-                                    if (shelfKind == "comic") favoriteItems else emptyList()
-                                },
+                                favoriteItems = favoriteItems,
                                 initialKind = shelfKind,
+                                categories = remember(categories, inaccessibleCategories) {
+                                    listOf(DEFAULT_CATEGORY) + categories.map { it.name }.filter { it !in inaccessibleCategories && it != DEFAULT_CATEGORY }
+                                },
+                                selectedCategory = selectedCategory,
+                                onCategoryClick = { name ->
+                                    showEmptyDefault = name == DEFAULT_CATEGORY
+                                    coordinator?.save(CategoryBoard.SHELF) { it.copy(activeId = categories.firstOrNull { c -> c.name == name }?.id?.let { id -> id + 1 } ?: 0) }
+                                    onShelfCategoryChange(name)
+                                },
+                                onAddCategory = { showAddCategoryDialog = true },
+                                cloudMode = shelfShowsCloud,
+                                onCloudModeChange = { onToggleCloud() },
+                                cloudSlot = cloudSlotForShelf,
                                 onKindChange = { kind -> shelfKind = kind },
+                                use3d = use3dShelf,
+                                onToggle3d = { next ->
+                                    use3dShelf = next
+                                    shelfPrefs.shelfUses3dView = next
+                                },
                                 onOpenBook = { book -> openShelfCard(book) },
                                 onOpenFavorite = { item -> openFavoriteCard(item, false) },
                                 onOpenSearch = {

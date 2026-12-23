@@ -77,7 +77,7 @@ fun DiscoverPartitionSwitch(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (active) colors.onSurface else Color.Transparent)
+                    .background(if (active) colors.primary else Color.Transparent)
                     .clickable(role = Role.Tab) { onPartition(part) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -86,14 +86,14 @@ fun DiscoverPartitionSwitch(
                 Icon(
                     imageVector = if (part == DiscoverPartition.COMIC) Icons.Filled.Palette else Icons.Filled.Bookmark,
                     contentDescription = null,
-                    tint = if (active) colors.surface else colors.onSurface.copy(alpha = 0.6f),
+                    tint = if (active) colors.onPrimary else colors.onSurfaceVariant,
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
                     text = part.label,
                     fontSize = 13.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = if (active) colors.surface else colors.onSurface.copy(alpha = 0.7f),
+                    color = if (active) colors.onPrimary else colors.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
@@ -152,7 +152,7 @@ private fun DiscoverPillChip(label: String, selected: Boolean, onClick: () -> Un
         modifier = Modifier
             .heightIn(min = 36.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.onSurface else colors.surface.copy(alpha = 0.85f))
+            .background(if (selected) colors.primary else colors.surface.copy(alpha = 0.85f))
             .border(0.5.dp, if (selected) Color.Transparent else colors.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(50))
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -162,7 +162,7 @@ private fun DiscoverPillChip(label: String, selected: Boolean, onClick: () -> Un
             text = label,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.surface else colors.onSurface.copy(alpha = 0.72f),
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
             maxLines = 1,
         )
     }

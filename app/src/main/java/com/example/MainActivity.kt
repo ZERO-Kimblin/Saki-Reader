@@ -48,6 +48,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.WatchLater
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Search
@@ -289,6 +291,7 @@ class MainActivity : ComponentActivity() {
             )
             // Saki Reader：书架「本地收藏 / 云端收藏」切换
             var shelfShowsCloud by rememberSaveable { mutableStateOf(false) }
+            var lastTabTapMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
             val sourceViewModel: com.example.source.SourceViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer { com.example.source.SourceViewModel(application, libraryViewModel.sourceManager) }
@@ -786,17 +789,18 @@ class MainActivity : ComponentActivity() {
                             }
                             // key = 语言：切英文时重建列表，否则 remember 会把旧文案锁死
                             val tabItems = remember(appLanguage) {
-                                // 参考图 1/3 的底部 Dock：画板(漫画) / 书签(小说) / 书架 / 爱心(收藏) / 我的(设置)
+                                // Saki Reader：底部 Dock 按参考图与「稍后再看」统一为
+                                // 发现 / 书架 / 稍后 / 统计 / 设置，与页面一一对应（不再有重复的发现页）
                                 listOf(
-                                    AppTabItem(stringTable.t("漫画"), Icons.Outlined.Search, Icons.Filled.Search,
-                                        wenkuSymbol = com.example.ui.wenku.WenkuSymbol.Search),
-                                    AppTabItem(stringTable.t("小说"), Icons.Outlined.Explore, Icons.Filled.Explore,
+                                    AppTabItem(stringTable.t("发现"), Icons.Outlined.Explore, Icons.Filled.Explore,
                                         wenkuSymbol = com.example.ui.wenku.WenkuSymbol.Discover),
                                     AppTabItem(stringTable.t("书架"), Icons.Outlined.BookmarkBorder, Icons.Filled.Bookmark,
                                         wenkuSymbol = com.example.ui.wenku.WenkuSymbol.Shelf),
-                                    AppTabItem(stringTable.t("收藏"), Icons.Outlined.FavoriteBorder, Icons.Outlined.FavoriteBorder,
+                                    AppTabItem(stringTable.t("稍后"), Icons.Outlined.WatchLater, Icons.Filled.WatchLater,
                                         wenkuSymbol = com.example.ui.wenku.WenkuSymbol.FavoriteHeart),
-                                    AppTabItem(stringTable.t("我的"), Icons.Outlined.Settings, Icons.Filled.Settings,
+                                    AppTabItem(stringTable.t("统计"), Icons.Outlined.BarChart, Icons.Filled.BarChart,
+                                        wenkuSymbol = com.example.ui.wenku.WenkuSymbol.ChartBar),
+                                    AppTabItem(stringTable.t("设置"), Icons.Outlined.Settings, Icons.Filled.Settings,
                                         wenkuSymbol = com.example.ui.wenku.WenkuSymbol.Settings)
                                 )
                             }
@@ -984,9 +988,7 @@ class MainActivity : ComponentActivity() {
                                                 onSourceManagement = { navController.openPaperPage("source_management") },
                                                 onOpenPixivArtwork = { navController.openPixivArtwork(it) },
                                                 onOpenPixivArtist = { navController.openPixivArtist(it) },
-                                                initialPartition = com.example.discover.DiscoverPartition.COMIC,
                                                 onSearchKeyword = { keyword ->
-                                                    // 发现页搜索胶囊：跳到书库（全部漫画/小说源）执行聚合搜索
                                                     if (keyword.isNotBlank()) {
                                                         selectedTab = 4
                                                         navController.openPaperPage("library_search/" + android.net.Uri.encode(keyword))
@@ -994,43 +996,7 @@ class MainActivity : ComponentActivity() {
                                                 },
                                             )
                                             }
-                                            1 -> {
-                                                val readingTitles by viewModel.readingTitles.collectAsStateWithLifecycle()
-                                                com.example.discover.DiscoverScreen(
-                                                downloadEntry = {
-                                                    com.example.library.DownloadCenterEntry(libraryViewModel) {
-                                                        navController.openPaperPage("downloads")
-                                                    }
-                                                },
-                                                readingTitles = readingTitles,
-                                                manager = libraryViewModel.sourceManager,
-                                                refreshRequest = discoverRefreshRequest,
-                                                favorites = if (dockPrivacy.favoritesProtected) emptyList() else favoriteItems,
-                                                favoriteKeys = favoriteKeys,
-                                                onFollow = { book, next -> viewModel.toggleFavorite(book, next) },
-                                                onOpen = open@ { book ->
-                                                    val provider = libraryViewModel.sourceManager.availableSources.value
-                                                        .firstOrNull { it.id == book.sourceId } ?: return@open
-                                                    discoverReadJob?.cancel()
-                                                    if (navController.openPixivArtwork(book)) return@open
-                                                    if (provider.discoverUsesNovelDetails) discoveredNovel = book
-                                                    else { libraryViewModel.openComic(book); navController.openPaperPage(libraryViewModel.workRoute()) }
-                                                },
-                                                onLatest = {},
-                                                onSourceManagement = { navController.openPaperPage("source_management") },
-                                                onOpenPixivArtwork = { navController.openPixivArtwork(it) },
-                                                onOpenPixivArtist = { navController.openPixivArtist(it) },
-                                                initialPartition = com.example.discover.DiscoverPartition.NOVEL,
-                                                onSearchKeyword = { keyword ->
-                                                    // 发现页搜索胶囊：跳到书库（全部漫画/小说源）执行聚合搜索
-                                                    if (keyword.isNotBlank()) {
-                                                        selectedTab = 4
-                                                        navController.openPaperPage("library_search" + "?q=" + android.net.Uri.encode(keyword))
-                                                    }
-                                                },
-                                            )
-                                            }
-                                            2 -> HomeScreen(
+                                            1 -> HomeScreen(
                                                 search = shelfSearch,
                                                 books = remember(visibleShelfBooks, dockCovers) { dockCovers.shelf(visibleShelfBooks) },
                                                 categoryModel = viewModel,
@@ -1156,7 +1122,43 @@ class MainActivity : ComponentActivity() {
                                                     viewModel.renameFavoriteCategory(old, new)
                                                 },
                                                 onDeleteFavoriteCategory = { viewModel.deleteFavoriteCategory(it) },
+                                                /* 云端收藏夹（点 Dock 书架 → 顶部胶囊「云」切换进入） */
+                                                cloudSlotForShelf = {
+                                                    com.example.cloudsync.ui.CloudShelfSlot(
+                                                        cloudViewModel = cloudViewModel,
+                                                        onOpenFavorite = { book ->
+                                                            libraryViewModel.openComic(book)
+                                                            navController.navigate(libraryViewModel.workRoute())
+                                                        },
+                                                    )
+                                                },
                                             )
+                                            2 -> {
+                                                val watchIds by com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle()
+                                                val favItems by viewModel.favoriteItems.collectAsStateWithLifecycle()
+                                                val watchItems = remember(watchIds, favItems) {
+                                                    watchIds.mapNotNull { key -> favItems.firstOrNull { it.key == key } }
+                                                }
+                                                com.example.ui.WatchLaterScreen(
+                                                    items = watchItems,
+                                                    onOpen = { item ->
+                                                        libraryViewModel.openComic(
+                                                            com.example.source.SearchBook(
+                                                                id = item.favorite.comicId,
+                                                                sourceId = item.favorite.sourceId,
+                                                                title = item.favorite.title,
+                                                                author = item.favorite.author,
+                                                                cover = item.favorite.coverUrl,
+                                                            )
+                                                        )
+                                                        navController.navigate(libraryViewModel.workRoute())
+                                                    },
+                                                    onRemove = { item -> viewModel.removeWatchLater(item.key) },
+                                                    onClear = { viewModel.clearWatchLater() },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    extraBottomPadding = LocalAppBottomInset.current,
+                                                )
+                                            }
                                             3 -> {
                                                 val readingRecords by viewModel.allReadingRecords.collectAsStateWithLifecycle()
                                                 val readingSessions by viewModel.allReadingSessions.collectAsStateWithLifecycle()
@@ -1188,7 +1190,7 @@ class MainActivity : ComponentActivity() {
                                                         viewModel.prefs.dailyGoalMinutes = it
                                                         dailyGoalState = it  // 触发重组刷新目标环
                                                     },
-                                                onGoToShelf = { selectedTab = 2 },
+                                                onGoToShelf = { selectedTab = 1 },
                                                 onDeleteRecord = { viewModel.deleteReadingRecord(it.id) },
                                                 recordCovers = remember(recordCovers, dockCovers) { dockCovers.records(recordCovers) },
                                                 recordBooks = libraryViewModel.recordBooks.collectAsStateWithLifecycle().value,
@@ -1319,13 +1321,21 @@ class MainActivity : ComponentActivity() {
                             }
 
                             // Keep both the player and the Dock out of selection/search surfaces.
-                            val searchCoversDock = !rail && selectedTab == 2 && shelfSearch.mounted
-                            val selectTab: (Int) -> Unit = { tab ->
-                                if (tab == 1) {
+                            val searchCoversDock = !rail && selectedTab == 1 && shelfSearch.mounted
+                            val selectTab: (Int) -> Unit = select@{ tab ->
+                                // 快速连续点击 Dock 防抖（120ms 内忽略重复点击，避免页面反复重建/切页崩溃）
+                                val nowMs = android.os.SystemClock.elapsedRealtime()
+                                if (nowMs - lastTabTapMs < 120L && tab != selectedTab) return@select
+                                lastTabTapMs = nowMs
+                                if (tab == 0) {
                                     val now = android.os.SystemClock.elapsedRealtime()
                                     if (lastDiscoverTap > 0L && now - lastDiscoverTap in 1..400) { discoverRefreshRequest++; lastDiscoverTap = 0L }
                                     else lastDiscoverTap = now
                                 } else lastDiscoverTap = 0L
+                                // 点 Dock「书架」：若当前已在书架，再点一次切到云端收藏夹（带切换动效）；否则先回书架页
+                                if (tab == 1) {
+                                    if (selectedTab == 1) shelfShowsCloud = !shelfShowsCloud else shelfShowsCloud = false
+                                }
                                 selectedTab = tab
                             }
                             PullOutVisibility(
@@ -1678,7 +1688,7 @@ class MainActivity : ComponentActivity() {
                             com.example.library.LibraryScreen(
                                                         onOpenDownloads = { navController.openPaperPage("downloads") },
                                     viewModel = searchViewModel,
-                                    onBookImported = { selectedTab = 2 },
+                                    onBookImported = { selectedTab = 1 },
                                     onOpenSourceManagement = { navController.openPaperPage("source_management") },
                                     onImportLocalBook = {
                                         fileLauncher.launch(arrayOf("*/*"))
@@ -1900,7 +1910,23 @@ class MainActivity : ComponentActivity() {
                                 // 没有来源信息的书不能被喜欢（手动导入的本地文件）
                                 favoriteEnabled = comicSourceId.isNotBlank() && comicId.isNotBlank(),
                                 onToggleFavorite = { next ->
-                                    comicBook?.let { b -> viewModel.toggleFavorite(b, next, chapters = comicChapters) }
+                                    comicBook?.let { b ->
+                                        viewModel.toggleFavorite(b, next, chapters = comicChapters)
+                                        // 取消收藏 → 同步移出「稍后再看」（B 站式：稍后再看只保留在收藏里的条目）
+                                        if (!next) viewModel.removeWatchLater("$comicSourceId::$comicId")
+                                    }
+                                },
+                                watchLater = com.example.data.favorite.WatchLaterStore.contains("$comicSourceId::$comicId"),
+                                onWatchLater = {
+                                    val key = "$comicSourceId::$comicId"
+                                    val current = comicBook
+                                    val entity = com.example.data.favorite.FavoriteEntity(
+                                        sourceId = comicSourceId, comicId = comicId,
+                                        title = current?.title ?: comicId, author = current?.author.orEmpty(),
+                                        coverUrl = current?.cover,
+                                    )
+                                    val item = com.example.data.favorite.FavoriteItem(entity)
+                                    viewModel.toggleWatchLater(item)
                                 },
                                 onFavoriteLongPress = {
                                     comicBook?.let { viewModel.chooseFavoriteGroups(it, comicChapters) }
@@ -2272,7 +2298,7 @@ class MainActivity : ComponentActivity() {
                             com.example.library.LibraryScreen(
                                 onOpenDownloads = { navController.openPaperPage("downloads") },
                                 viewModel = libraryViewModel,
-                                onBookImported = { selectedTab = 2; navController.dismissPaperPage() },
+                                onBookImported = { selectedTab = 1; navController.dismissPaperPage() },
                                 onOpenSourceManagement = { navController.openPaperPage("source_management") },
                                 onImportLocalBook = { fileLauncher.launch(arrayOf("*/*")) },
                                 favoriteKeys = viewModel.favoriteKeys.collectAsStateWithLifecycle().value,
@@ -2357,7 +2383,7 @@ class MainActivity : ComponentActivity() {
                             miniPlacement, listeningDock, navBarBottom,
                             navController, viewModel, sharedLibraryViewModel,
                         )
-                        MainRouteOverlays(navController, viewModel, shelfSearch) { selectedTab == 2 }
+                        MainRouteOverlays(navController, viewModel, shelfSearch) { selectedTab == 1 }
                     }
                 }
             }

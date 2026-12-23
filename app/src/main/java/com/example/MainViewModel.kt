@@ -48,6 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         database.godMomentDao(),
     )
     val godSettings = com.example.god.GodMomentSettingsStore(application)
+    init { com.example.data.favorite.WatchLaterStore.init(application) }
     /**
      * 神回流：用 WhileSubscribed 而不是 Eagerly —— Eagerly 会在 ViewModel
      * 构造的瞬间就去查库，一旦数据库侧有任何异常，未捕获异常会直接把进程带崩
@@ -329,6 +330,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val change = if (item.system) MembershipDelta(remove = targets.flatMap { it.membershipIds }.toSet())
             else MembershipDelta(add = setOf(item.id))
         categoryUi.edit(selectedFavorites = targets, direct = change)
+    }
+
+    /** Saki Reader「稍后再看」：加入/移出（B 站式，独立于收藏）。 */
+    fun addWatchLater(item: com.example.data.favorite.FavoriteItem) {
+        com.example.data.favorite.WatchLaterStore.add(getApplication(), item)
+    }
+
+    fun removeWatchLater(key: String) {
+        com.example.data.favorite.WatchLaterStore.remove(getApplication(), key)
+    }
+
+    fun toggleWatchLater(item: com.example.data.favorite.FavoriteItem): Boolean =
+        com.example.data.favorite.WatchLaterStore.toggle(getApplication(), item)
+
+    fun clearWatchLater() {
+        com.example.data.favorite.WatchLaterStore.ids.value.forEach { com.example.data.favorite.WatchLaterStore.remove(getApplication(), it) }
     }
 
     fun removeFavorites(keys: List<String>) {

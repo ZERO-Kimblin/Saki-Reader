@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -216,6 +217,8 @@ fun ComicChaptersScreen(
     /* ── Saki Reader：作品详情页「收藏云端 / 加入本地书架」── */
     onFavoriteToCloud: (() -> Unit)? = null,
     onAddToLocalShelf: (() -> Unit)? = null,
+    onWatchLater: (() -> Unit)? = null,
+    watchLater: Boolean = false,
 ) {
     val context = LocalContext.current
     val ordered = remember(chapters) { ComicReadingLogic.ordered(chapters) }
@@ -682,7 +685,9 @@ fun ComicChaptersScreen(
                             ComicHeroHeader(book, textMode, onSearchText, onOpenCover, art, sidePane = true,
                                 onFavoriteToCloud = onFavoriteToCloud, favorite = favorite, favoriteEnabled = favoriteEnabled,
                                 onToggleFavorite = onToggleFavorite?.let { { it(!favorite) } },
-                                onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } })
+                                onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } },
+                                onWatchLater = onWatchLater,
+                                watchLater = watchLater)
                         }
                         if (!selectionMode) readingActions()
                     }
@@ -728,6 +733,8 @@ fun ComicChaptersScreen(
                             favorite = favorite, favoriteEnabled = favoriteEnabled,
                             onToggleFavorite = onToggleFavorite?.let { { it(!favorite) } },
                             onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } },
+                            onWatchLater = onWatchLater,
+                            watchLater = watchLater,
                         )
                     }
                     if (loadingDirectory || error != null && chapters.isEmpty()) {
@@ -1470,6 +1477,8 @@ private fun ComicHeroHeader(
     art: CoverArtwork,
     sidePane: Boolean = false,
     onFavoriteToCloud: (() -> Unit)? = null,
+    onWatchLater: (() -> Unit)? = null,
+    watchLater: Boolean = false,
     favorite: Boolean = false,
     favoriteEnabled: Boolean = true,
     onToggleFavorite: (() -> Unit)? = null,
@@ -1600,12 +1609,17 @@ private fun ComicHeroHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onToggleFavorite != null) {
+                    // 快速连点保护：1 秒内只处理一次收藏切换，避免并发写收藏表/挂起而不是闪退
+                    var favBusy by remember { mutableStateOf(false) }
+                    LaunchedEffect(favorite) { favBusy = false }
                     SakiHeroActionButton(
                         icon = if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                         label = if (favorite) tr("已收藏") else tr("收藏"),
                         selected = favorite,
-                        enabled = favoriteEnabled,
-                        onClick = onToggleFavorite,
+                        enabled = favoriteEnabled && !favBusy,
+                        onClick = {
+                            if (!favBusy) { favBusy = true; onToggleFavorite() }
+                        },
                         modifier = Modifier.weight(1f).testTag("detail_favorite"),
                     )
                 }
@@ -1623,6 +1637,15 @@ private fun ComicHeroHeader(
                         label = tr("收藏云端"),
                         onClick = onFavoriteToCloud,
                         modifier = Modifier.weight(1f),
+                    )
+                }
+                if (onWatchLater != null) {
+                    SakiHeroActionButton(
+                        icon = if (watchLater) Icons.Filled.WatchLater else Icons.Filled.WatchLater,
+                        label = if (watchLater) tr("已加入稍后") else tr("稍后看"),
+                        selected = watchLater,
+                        onClick = onWatchLater,
+                        modifier = Modifier.weight(1f).testTag("detail_watch_later"),
                     )
                 }
             }

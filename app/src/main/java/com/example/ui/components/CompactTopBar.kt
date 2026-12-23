@@ -106,18 +106,19 @@ fun CompactSearchPill(
     val pillShape = RoundedCornerShape(22.dp)
     val surface: @Composable (Modifier, @Composable () -> Unit) -> Unit = { mod, content ->
         if (LocalWenkuMainSurface.current) {
+            // 高透高斯模糊玻璃：低不透明度着色 + 大半径模糊 + 细玻璃描边
             WenkuGlassSurface(
-                modifier = mod,
+                modifier = mod.border(0.5.dp, colors.outlineVariant.copy(alpha = 0.28f), pillShape),
                 shape = pillShape,
-                tint = colors.surface.copy(alpha = if (colors.surface.luminance() < 0.5f) 0.42f else 0.62f),
-                blur = 18.dp,
+                tint = colors.surface.copy(alpha = if (colors.surface.luminance() < 0.5f) 0.26f else 0.36f),
+                blur = 28.dp,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) { content() }
         } else {
             Box(
                 mod
                     .shadow(4.dp, pillShape)
-                    .background(colors.surface.copy(alpha = 0.86f), pillShape)
+                    .background(colors.surface.copy(alpha = 0.42f), pillShape)
                     .border(0.5.dp, colors.outlineVariant.copy(alpha = 0.35f), pillShape)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) { content() }
@@ -182,8 +183,8 @@ fun CompactCircleButton(
     badge: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val bg = if (selected) colors.onSurface else colors.surface.copy(alpha = 0.86f)
-    val fg = tint ?: if (selected) colors.surface else colors.onSurface
+    val bg = if (selected) colors.primary else colors.surface.copy(alpha = 0.86f)
+    val fg = tint ?: if (selected) colors.onPrimary else colors.onSurface
     Box(modifier = modifier.size(44.dp), contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
