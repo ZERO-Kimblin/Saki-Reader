@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WatchLater
+import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -358,8 +360,8 @@ internal fun FollowButton(followed: Boolean, compact: Boolean, modifier: Modifie
         ),
         contentAlignment = Alignment.Center,
     ) {
-        com.example.ui.components.AnimatedStateIcon(if (followed) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-            if (followed) tr("取消喜欢") else tr("加入我喜欢的"),
+        com.example.ui.components.AnimatedStateIcon(if (followed) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
+            if (followed) tr("移出稍后再看") else tr("加入稍后再看"),
             if (compact) Modifier.size(32.dp).background(Color.Black.copy(alpha = .62f), CircleShape)
                 .border(.5.dp, Color.White.copy(alpha = .40f), CircleShape).padding(6.dp)
             else Modifier.size(20.dp),

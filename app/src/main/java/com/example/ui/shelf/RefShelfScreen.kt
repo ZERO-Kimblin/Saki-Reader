@@ -157,12 +157,11 @@ fun RefShelfScreen(
         if (selectedCategory.isNullOrBlank()) kindBooks
         else kindBooks.filter { book -> book.category == selectedCategory }
     }
-    // 在线收藏：按来源是否小说源区分 —— 小说书架只显示小说源收藏，漫画书架只显示漫画源收藏
+    // 在线收藏：漫画书架只显示本地漫画（不显示任何在线收藏）；
+    // 小说书架显示本地导入小说 + 小说源收藏（按 sourceId 是否小说源归类）
     val kindFavs = remember(favoriteItems, kind, novelSourceIds) {
-        favoriteItems.filter { item ->
-            val isNovelFav = item.favorite.sourceId in novelSourceIds
-            if (kind == "novel") isNovelFav else !isNovelFav
-        }
+        if (kind == "comic") emptyList()
+        else favoriteItems.filter { it.favorite.sourceId in novelSourceIds }
     }
 
     fun statusOf(book: Book): String = when {

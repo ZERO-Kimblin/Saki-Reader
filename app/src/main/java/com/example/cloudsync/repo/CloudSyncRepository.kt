@@ -222,7 +222,8 @@ class CloudSyncRepository(
                     localComicId = remote.comicId,
                 )
             )
-            ensureLocalFavorite(source, remote)
+            // 云端收藏只存 cloud_favorites；不再写进本地「我喜欢的」收藏表，
+            // 避免 JM/拷贝的云端收藏混进书架（点开会因本机无对应书源/未登录而无法阅读）。
             updated++
         }
         return updated to conflicts
@@ -252,31 +253,6 @@ class CloudSyncRepository(
             }
         }
         return pushed
-    }
-
-    /** 把云端作品登记为本地在线收藏（在线追漫，不下载）。 */
-    private suspend fun ensureLocalFavorite(source: CloudSource, remote: RemoteFavorite) {
-        val localSource = source.localSourceId
-        val existing = favoriteDao.favorite(localSource, remote.comicId)
-        if (existing != null) {
-            // 只更新封面/标题等元数据，保留用户的分类和阅读进度
-            favoriteDao.addOrRefresh(
-                existing.copy(
-                    title = remote.title.ifBlank { existing.title },
-                    coverUrl = remote.coverUrl ?: existing.coverUrl,
-                )
-            )
-        } else {
-            favoriteDao.addOrRefresh(
-                FavoriteEntity(
-                    sourceId = localSource,
-                    comicId = remote.comicId,
-                    title = remote.title.ifBlank { remote.comicId },
-                    coverUrl = remote.coverUrl,
-                    serialStatus = SerialStatus.UNKNOWN.code,
-                )
-            )
-        }
     }
 
     /** 标记本地收藏变化，供下次推送。 */

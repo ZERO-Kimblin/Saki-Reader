@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -85,9 +86,12 @@ fun CloudShelfSlot(
     var showLogin by remember { mutableStateOf(false) }
     var loginBusy by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf("") }
+    var loginAttempt by remember { mutableIntStateOf(0) }
 
     val account = accounts.firstOrNull { it.source == source.id }
     val loggedIn = account?.loggedIn == true
+    // 云端同步缓存（来自上次 CloudSyncRepository.pull 拉到的 cloud_favorites）——远程失败时兜底
+    val cachedFavorites by cloudViewModel.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
 
     suspend fun load() {
         loading = true
@@ -100,17 +104,31 @@ fun CloudShelfSlot(
                 loadedSource = source.id
                 return
             }
-            // 用已保存凭据恢复会话，再拉取云端收藏
-            val credsJson = account?.encryptedCredentials?.takeIf { it.isNotBlank() }
-                ?: credentialStore.read(CloudCredentialStore.keyFor(source.id)).orEmpty()
+            // 用已保存凭据恢复会话，再拉取云端收藏：
+            // 注意凭据可能只存在于 CredentialStore（登录时 repo.login 写入 "jm.credentials"），
+            // 或者只在 account.encryptedCredentials；两处都读一遍，避免“已登录但拉不到收藏”。
+            val credsJson = credentialStore.read(CloudCredentialStore.keyFor(source.id))?.takeIf { it.isNotBlank() }
+                ?: account?.encryptedCredentials?.takeIf { it.isNotBlank() }
             val creds = runCatching {
-                val obj = org.json.JSONObject(credsJson)
+                val obj = org.json.JSONObject(credsJson.orEmpty())
                 obj.keys().asSequence().associateWith { k -> obj.optString(k) }
             }.getOrDefault(emptyMap())
+            var restored = false
             if (creds.isNotEmpty()) {
-                withContext(Dispatchers.IO) { api.restoreSession(creds) }
+                restored = withContext(Dispatchers.IO) { api.restoreSession(creds).isSuccess }
+                if (!restored) {
+                    val user = creds["username"].orEmpty()
+                    val pass = creds["password"].orEmpty()
+                    if (user.isNotBlank() && pass.isNotBlank()) {
+                        restored = withContext(Dispatchers.IO) { api.login(user, pass).isSuccess }
+                    }
+                }
             }
-            val result = withContext(Dispatchers.IO) { api.fetchRemoteFavorites() }
+            val result = if (restored) {
+                withContext(Dispatchers.IO) { api.fetchRemoteFavorites() }
+            } else {
+                Result.failure(CloudApiError.Unauthorized("未登录"))
+            }
             if (result == null) {
                 items = emptyList()
                 error = "${source.displayName} 暂不支持云端收藏同步"
@@ -118,10 +136,22 @@ fun CloudShelfSlot(
                 result.fold(
                     onSuccess = { items = it; error = "" },
                     onFailure = { e ->
-                        items = emptyList()
-                        error = when (e) {
-                            is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
-                            else -> e.message ?: tr("加载云端收藏失败")
+                        // 远程拉取失败/为空时，回退到上次云端同步缓存，不让页面变成“空收藏夹”
+                        val fallback = cachedFavorites.map { c ->
+                            RemoteFavorite(
+                                comicId = c.comicId, title = c.title, coverUrl = c.coverUrl,
+                                folderId = c.folderSyncId, favoritedAt = c.remoteUpdatedAt,
+                            )
+                        }
+                        if (fallback.isNotEmpty()) {
+                            items = fallback
+                            error = ""
+                        } else {
+                            items = emptyList()
+                            error = when (e) {
+                                is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
+                                else -> e.message ?: tr("加载云端收藏失败")
+                            }
                         }
                     },
                 )
@@ -133,8 +163,8 @@ fun CloudShelfSlot(
     }
 
     // 切换软件 / 重新登录成功后自动刷新
-    LaunchedEffect(source.id, loggedIn, account?.encryptedCredentials) {
-        if (source.id != loadedSource || loggedIn) load()
+    LaunchedEffect(source.id, loggedIn, account?.encryptedCredentials, loginAttempt) {
+        load()
     }
 
     Column(modifier.fillMaxSize()) {
@@ -177,7 +207,18 @@ fun CloudShelfSlot(
             }
         }
 
-        if (!loggedIn) {
+        val cloudSupported = cloudViewModel.repo.api(source).supportsCloudFavorites
+        if (!cloudSupported) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                    Icon(Icons.Filled.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(tr("${source.displayName} 暂不支持云端收藏同步"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(6.dp))
+                    Text(tr("该软件目前没有公开的账号收藏夹接口"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else if (!loggedIn) {
             // 未登录：引导登录当前软件
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -241,15 +282,15 @@ fun CloudShelfSlot(
                 items(items, key = { "${it.comicId}" }) { item ->
                     RemoteFavoriteCard(item = item, source = source) {
                         val localSource = source.localSourceId
-                        onOpenFavorite(
-                            SearchBook(
-                                id = item.comicId,
-                                sourceId = localSource,
-                                title = item.title,
-                                author = "",
-                                cover = item.coverUrl,
-                            )
+                        val book = SearchBook(
+                            id = item.comicId,
+                            sourceId = localSource,
+                            title = item.title,
+                            author = "",
+                            cover = item.coverUrl,
                         )
+                        // 先用云端账号把本地 JS 源（js_jm / js_copy_manga）登录一次再打开，避免「点进去无法阅读」
+                        cloudViewModel.syncJsSourceLogin(source) { onOpenFavorite(book) }
                     }
                 }
             }
@@ -269,7 +310,7 @@ fun CloudShelfSlot(
                     loginBusy = false
                     if (result.isSuccess) {
                         showLogin = false
-                        load()
+                        loginAttempt++
                     }
                 }
             },

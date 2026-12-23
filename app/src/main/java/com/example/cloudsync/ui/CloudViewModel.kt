@@ -66,6 +66,34 @@ class CloudViewModel(application: Application) : AndroidViewModel(application) {
         _selectedFolder.value = ""
     }
 
+    /** 由 MainActivity 注入：拿本地书源管理器。 */
+    var sourceManagerProvider: (() -> com.example.source.SourceManager?)? = null
+
+    /**
+     * 用云端账号把对应的本地 JS 漫画源（js_jm / js_copy_manga）也登录一次，
+     * 这样从云端收藏点开作品时，本地书源带着登录态可正常读（否则会提示登录/无法加载）。
+     */
+    fun syncJsSourceLogin(source: CloudSource, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val credsJson = credentialStore.read(CloudCredentialStore.keyFor(source.id)).orEmpty()
+            val creds = runCatching {
+                val obj = org.json.JSONObject(credsJson)
+                obj.keys().asSequence().associateWith { k -> obj.optString(k) }
+            }.getOrDefault(emptyMap())
+            val user = creds["username"].orEmpty()
+            val pass = creds["password"].orEmpty()
+            if (user.isBlank() || pass.isBlank()) { onDone(false); return@launch }
+            val ok = runCatching {
+                val mgr = sourceManagerProvider?.invoke() ?: return@runCatching false
+                val candidates = listOf(source.localSourceId, source.localSourceId.removePrefix("js_"), "js_${source.localSourceId.removePrefix("js_")}")
+                val src = mgr.availableSources.value.firstOrNull { it.id in candidates } as? com.example.source.ComicSource
+                    ?: return@runCatching false
+                src.login(com.example.source.LoginCredential(user, pass)) is com.example.source.SourceResult.Success
+            }.getOrDefault(false)
+            onDone(ok)
+        }
+    }
+
     fun selectFolder(syncId: String) {
         _selectedFolder.value = syncId
     }

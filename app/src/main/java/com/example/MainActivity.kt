@@ -287,7 +287,7 @@ class MainActivity : ComponentActivity() {
             // Saki Reader：云端收藏 ViewModel（独立持有 Repository，不影响既有 MainViewModel）
             val cloudViewModel: com.example.cloudsync.ui.CloudViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { com.example.cloudsync.ui.CloudViewModel(application) }
+                    initializer { com.example.cloudsync.ui.CloudViewModel(application).also { it.sourceManagerProvider = { libraryViewModel.sourceManager } } }
                 }
             )
             // Saki Reader：书架「本地收藏 / 云端收藏」切换
@@ -985,6 +985,19 @@ class MainActivity : ComponentActivity() {
                                                 favorites = if (dockPrivacy.favoritesProtected) emptyList() else favoriteItems,
                                                 favoriteKeys = favoriteKeys,
                                                 onFollow = { book, next -> viewModel.toggleFavorite(book, next) },
+                                                watchLaterKeys = com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle().value.toSet(),
+                                                onWatchLater = { book, next ->
+                                                    val entity = com.example.data.favorite.FavoriteEntity(
+                                                        sourceId = book.sourceId, comicId = book.id,
+                                                        title = book.title, author = book.author,
+                                                        coverUrl = book.cover,
+                                                    )
+                                                    val item = com.example.data.favorite.FavoriteItem(entity)
+                                                    val key = item.key
+                                                    val inList = com.example.data.favorite.WatchLaterStore.contains(key)
+                                                    if (next && !inList) viewModel.addWatchLater(item)
+                                                    else if (!next && inList) viewModel.removeWatchLater(key)
+                                                },
                                                 onOpen = open@ { book ->
                                                     val provider = libraryViewModel.sourceManager.availableSources.value
                                                         .firstOrNull { it.id == book.sourceId } ?: return@open
@@ -1931,24 +1944,16 @@ class MainActivity : ComponentActivity() {
                                 onToggleFavorite = { next ->
                                     comicBook?.let { b -> viewModel.toggleFavorite(b, next, chapters = comicChapters) }
                                 },
-                                // 稍后再看：加到书架（收藏）并同时记录到「稍后」页；取消则从「稍后」移除
+                                // 稍后再看：只进「稍后」页，绝不自动收藏；收藏与稍后完全独立
                                 watchLater = com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle().value.contains("$comicSourceId::$comicId"),
                                 onWatchLater = {
-                                    val key = "$comicSourceId::$comicId"
                                     val current = comicBook
                                     val entity = com.example.data.favorite.FavoriteEntity(
                                         sourceId = comicSourceId, comicId = comicId,
                                         title = current?.title ?: comicId, author = current?.author.orEmpty(),
                                         coverUrl = current?.cover,
                                     )
-                                    val item = com.example.data.favorite.FavoriteItem(entity)
-                                    val nowWatched = viewModel.toggleWatchLater(item)
-                                    if (nowWatched && current != null) {
-                                        // 稍后再看 = 加入书架（收藏），不触发下载
-                                        viewModel.toggleFavorite(current, true, chapters = comicChapters)
-                                    } else if (!nowWatched && current != null) {
-                                        viewModel.toggleFavorite(current, false)
-                                    }
+                                    viewModel.toggleWatchLater(com.example.data.favorite.FavoriteItem(entity))
                                 },
                                 onFavoriteLongPress = {
                                     comicBook?.let { viewModel.chooseFavoriteGroups(it, comicChapters) }

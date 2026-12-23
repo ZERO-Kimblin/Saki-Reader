@@ -257,14 +257,28 @@ class JmCloudApi(
 
     override suspend fun fetchRemoteFavorites(): Result<List<RemoteFavorite>> = runCatching {
         val out = ArrayList<RemoteFavorite>()
-        // 先取收藏夹（含默认夹 folder_id=""），再逐夹分页拉取
-        val folderIds = ArrayList<String>()
-        folderIds += ""
-        runCatching { listFolders().getOrNull() }.getOrNull()?.forEach { if (it.id !in folderIds) folderIds += it.id }
-        for (folderId in folderIds) {
+        // 先拉默认收藏夹（folder_id=""）；若整体失败直接把错误抛给 UI（不要静默吞掉变成“空收藏”）
+        var defaultItems: List<RemoteFavorite> = emptyList()
+        val firstPage = listFavorites("", 1).getOrThrow()
+        defaultItems += firstPage.items
+        if (firstPage.hasMore) {
+            var page = 2
+            while (page <= 50) {
+                val result = listFavorites("", page).getOrThrow()
+                if (result.items.isEmpty()) break
+                defaultItems += result.items
+                if (!result.hasMore) break
+                page++
+            }
+        }
+        out += defaultItems
+        // 再拉自定义收藏夹（失败不致命，保持默认夹结果）
+        val folders = runCatching { listFolders().getOrNull() }.getOrNull().orEmpty()
+        for (folder in folders) {
+            if (folder.id.isBlank()) continue
             var page = 1
-            while (page <= 20) {
-                val result = listFavorites(folderId, page).getOrElse { if (page == 1) null else throw it } ?: break
+            while (page <= 50) {
+                val result = runCatching { listFavorites(folder.id, page) }.getOrNull()?.getOrNull() ?: break
                 if (result.items.isEmpty()) break
                 out += result.items
                 if (!result.hasMore) break

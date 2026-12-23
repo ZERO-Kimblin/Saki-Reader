@@ -396,7 +396,24 @@ class LibraryViewModel private constructor(
         }
     }
 
-    fun openComic(book: SearchBook) {
+    /** 把来源 id（如 js_jm / js_copy_manga）解析成本机存在且可用的书源 id；找不到时原样返回。 */
+    private fun resolveSourceId(book: com.example.source.SearchBook): com.example.source.SearchBook {
+        if (book.sourceId.isBlank()) return book
+        val sources = sourceManager.availableSources.value
+        if (sources.any { it.id == book.sourceId }) return book
+        val bare = book.sourceId.removePrefix("js_")
+        val candidates = listOf(book.sourceId, bare, "js_$bare", "js_$bare" + "_multi_accounts")
+        val resolved = candidates.firstOrNull { cid -> sources.any { it.id == cid } }
+            ?: sources.firstOrNull { it.id.removePrefix("js_").equals(bare, ignoreCase = true) || it.id.equals(bare, ignoreCase = true) }?.id
+            ?: return book
+        return book.copy(sourceId = resolved)
+    }
+
+    fun openComic(bookRaw: SearchBook) {
+        // 云端收藏（JM/拷贝）传来的 sourceId 可能是仓库 id（js_jm / js_copy_manga），
+        // 而本机 JS 源的实际 id 可能是 jm / copy_manga；这里解析成本机真正存在且启用的书源，
+        // 否则详情页会报「该漫画的书源已停用或不支持漫画」且无法阅读。
+        val book = resolveSourceId(bookRaw)
         novelRequestSeq++
         novelLoadJob?.cancel()
         novelPrefetchJob?.cancel()

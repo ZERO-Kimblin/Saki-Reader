@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WatchLater
+import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
@@ -267,21 +269,21 @@ fun DiscoverCompactGridCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // 右上收藏爱心
+            // 右上「稍后再看」
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(4.dp)
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(if (followed) colors.primary else Color.Black.copy(alpha = 0.55f))
                     .clickable(role = Role.Button) { onFollow(!followed) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (followed) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = if (followed) tr("取消喜欢") else tr("加入我喜欢的"),
-                    tint = if (followed) Color(0xFFFF8FA8) else Color.White,
+                    imageVector = if (followed) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
+                    contentDescription = if (followed) tr("移出稍后再看") else tr("加入稍后再看"),
+                    tint = Color.White,
                     modifier = Modifier.size(16.dp),
                 )
             }

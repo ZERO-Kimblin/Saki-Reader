@@ -1379,13 +1379,15 @@ fun HomeScreen(
                         // ═══ Saki 4 / 参考图 3：新版书架页（大标题 + 漫画/小说切换胶囊 + 状态筛选 + 3 列封面网格）═══
                         Box(Modifier.fillMaxSize()) {
                             com.example.ui.shelf.RefShelfScreen(
-                                books = remember(books, shelfKind, privacyModeEnabled, categories, inaccessibleCategories, unlockedCategoryIds) {
+                                // 传完整隐私过滤后的 books（不再按外部 shelfKind 过滤），由 RefShelfScreen 按自身 kind 过滤，
+                                // 避免切换小说/漫画瞬间内外 kind 不同步导致列表错乱。
+                                books = remember(books, privacyModeEnabled, categories, inaccessibleCategories, unlockedCategoryIds) {
                                     books.filter { book ->
                                         if (!privacyModeEnabled) true else {
                                             val policy = ShelfMembershipAccess(categories)
                                             !book.inaccessible(inaccessibleCategories) && policy.allows(book, unlockedCategoryIds)
                                         }
-                                    }.filter { it.isComic == (shelfKind == "comic") }
+                                    }
                                 },
                                 favoriteItems = favoriteItems,
                                 novelSourceIds = novelSourceIds,
@@ -1424,10 +1426,8 @@ fun HomeScreen(
                                 books = shelfCards,
                                 downloadedComics = downloadedComics,
                                 favorites = remember(favoriteItems, shelfKind, novelSourceIds) {
-                                    favoriteItems.filter { item ->
-                                        val isNovelFav = item.favorite.sourceId in novelSourceIds
-                                        if (shelfKind == "novel") isNovelFav else !isNovelFav
-                                    }
+                                    if (shelfKind == "comic") emptyList()
+                                    else favoriteItems.filter { it.favorite.sourceId in novelSourceIds }
                                 },
                                 inaccessibleCategories = inaccessibleCategories,
                                 favoritesLocked = favoritesLocked,

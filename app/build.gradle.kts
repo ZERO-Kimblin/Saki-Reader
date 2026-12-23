@@ -89,8 +89,8 @@ android {
     applicationId = "com.saki.reader"
     minSdk = 24
     targetSdk = 35
-    versionCode = 17
-    versionName = "1.4.11"
+    versionCode = 18
+    versionName = "1.4.12"
     externalNativeBuild {
       cmake { arguments += "-DANDROID_STL=c++_static" }
     }

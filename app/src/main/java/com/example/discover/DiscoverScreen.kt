@@ -109,7 +109,10 @@ fun DiscoverScreen(manager: SourceManager, favorites: List<FavoriteItem>, favori
     onFollow: (SearchBook, Boolean) -> Unit, onOpen: (SearchBook) -> Unit,
     onLatest: (SearchBook) -> Unit, onSourceManagement: () -> Unit, readingTitles: Set<String> = emptySet(), refreshRequest: Int = 0, downloadEntry: @Composable () -> Unit = {},
     onOpenPixivArtwork: ((String) -> Unit)? = null, onOpenPixivArtist: ((String) -> Unit)? = null,
-    initialPartition: DiscoverPartition? = null, onSearchKeyword: ((String) -> Unit)? = null) {
+    initialPartition: DiscoverPartition? = null, onSearchKeyword: ((String) -> Unit)? = null,
+    /** 发现页卡片右上角「稍后再看」：加入/移除稍后列表（独立于收藏） */
+    onWatchLater: ((SearchBook, Boolean) -> Unit)? = null,
+    watchLaterKeys: Set<String> = emptySet()) {
     var partition by rememberSaveable { mutableStateOf(initialPartition ?: DiscoverPartition.COMIC) }
     val holder = rememberSaveableStateHolder()
     val partitionDrag = rememberWenkuPlaneDrag(DiscoverPartition.entries)
@@ -123,7 +126,8 @@ fun DiscoverScreen(manager: SourceManager, favorites: List<FavoriteItem>, favori
         holder.SaveableStateProvider(displayed.name) {
             DiscoverPartitionContent(manager, favorites, favoriteKeys, onFollow, onOpen, onLatest,
                 onSourceManagement, readingTitles, refreshRequest, displayed, { partition = it }, downloadEntry,
-                partition, partitionDrag, partitionPhase, onOpenPixivArtwork, onOpenPixivArtist, onSearchKeyword)
+                partition, partitionDrag, partitionPhase, onOpenPixivArtwork, onOpenPixivArtist, onSearchKeyword,
+                onWatchLater, watchLaterKeys)
         }
     }
 }
@@ -135,7 +139,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     onLatest: (SearchBook) -> Unit, onSourceManagement: () -> Unit, readingTitles: Set<String>, refreshRequest: Int,
     partition: DiscoverPartition, onPartition: (DiscoverPartition) -> Unit, downloadEntry: @Composable () -> Unit,
     selectedPartition: DiscoverPartition, partitionDrag: WenkuPlaneDrag<DiscoverPartition>, partitionPhase: State<Float>,
-    onOpenPixivArtwork: ((String) -> Unit)?, onOpenPixivArtist: ((String) -> Unit)?, onSearchKeyword: ((String) -> Unit)? = null) {
+    onOpenPixivArtwork: ((String) -> Unit)?, onOpenPixivArtist: ((String) -> Unit)?, onSearchKeyword: ((String) -> Unit)? = null,
+    onWatchLater: ((SearchBook, Boolean) -> Unit)? = null, watchLaterKeys: Set<String> = emptySet()) {
     val (store, revision) = rememberDiscoverStore(partition)
     val model: DiscoverViewModel = viewModel(key = "discover_${partition.name}", factory = remember(manager, store) {
         object : ViewModelProvider.Factory {
@@ -449,11 +454,18 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     }
     val favoriteHaptics = com.example.ui.feedback.rememberAppHaptics()
     fun follow(work: DiscoverWork, next: Boolean) {
-        // A direct tap and the menu share a single confirmation, not a tick plus a second pulse.
+        // 发现页卡片右上角 = 「稍后再看」：只进稍后列表，不写收藏（收藏与稍后完全独立）
         favoriteHaptics.perform(com.example.ui.feedback.HapticKind.SUCCESS)
-        val followed = work.variants.filter { favoriteKey(it.book.sourceId, it.book.id) in favoriteKeys }
-        if (next && followed.isEmpty()) onFollow(work.book, true)
-        else if (!next) followed.forEach { onFollow(it.book, false) }
+        val variants = work.variants.map { it.book }
+        if (next) {
+            val book = variants.firstOrNull { favoriteKey(it.sourceId, it.id) in watchLaterKeys } ?: work.book
+            if (onWatchLater != null) onWatchLater(book, true)
+            else onFollow(work.book, true)
+        } else {
+            variants.filter { favoriteKey(it.sourceId, it.id) in watchLaterKeys }.forEach { book ->
+                if (onWatchLater != null) onWatchLater(book, false) else onFollow(book, false)
+            }
+        }
     }
     fun block(work: DiscoverWork) { store.block(work) }
     fun share(work: DiscoverWork) { scope.launch {
@@ -859,7 +871,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                         val work = rows[index]
                         com.example.ui.wenku.WenkuReflowItem(key = work.key, state = discoverReflow, order = index) {
                             val face = remember(work.book.sourceId, work.book.id, work.book.cover) { CatalogAnchor() }
-                            val followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in favoriteKeys }
+                            val followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in watchLaterKeys }
                             val sourceLabel = sources.firstOrNull { it.id == work.book.sourceId }?.name ?: work.book.sourceId
                             if (layout == DiscoverLayout.GRID && !com.example.ui.adaptive.rememberWindowPosture().isTablet) {
                                 com.example.ui.discover.DiscoverCompactGridCard(

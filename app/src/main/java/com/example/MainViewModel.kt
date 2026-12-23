@@ -347,10 +347,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleWatchLater(item: com.example.data.favorite.FavoriteItem): Boolean =
         com.example.data.favorite.WatchLaterStore.toggle(getApplication(), item)
 
-    /** 从「稍后再看」移除并同步取消收藏（移除时保留阅读进度）。 */
+    /** 从「稍后再看」移除（不影响收藏与阅读进度；稍后与收藏互不联动）。 */
     fun removeWatchLaterAndUnfavorite(item: com.example.data.favorite.FavoriteItem) {
         com.example.data.favorite.WatchLaterStore.remove(getApplication(), item.key)
-        categoryUi.action { favoriteRepository.remove(item.favorite.sourceId, item.favorite.comicId) }
     }
 
     fun clearWatchLater() {
