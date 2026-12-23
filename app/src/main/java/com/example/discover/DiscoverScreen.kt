@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -112,7 +113,10 @@ fun DiscoverScreen(manager: SourceManager, favorites: List<FavoriteItem>, favori
     initialPartition: DiscoverPartition? = null, onSearchKeyword: ((String) -> Unit)? = null,
     /** 发现页卡片右上角「稍后再看」：加入/移除稍后列表（独立于收藏） */
     onWatchLater: ((SearchBook, Boolean) -> Unit)? = null,
-    watchLaterKeys: Set<String> = emptySet()) {
+    watchLaterKeys: Set<String> = emptySet(),
+    /** 发现页右上角日夜模式快捷切换（替代原刷新按钮，刷新改为下拉） */
+    onToggleNightMode: (() -> Unit)? = null,
+    nightMode: Boolean = com.example.ui.theme.LocalAppDarkTheme.current) {
     var partition by rememberSaveable { mutableStateOf(initialPartition ?: DiscoverPartition.COMIC) }
     val holder = rememberSaveableStateHolder()
     val partitionDrag = rememberWenkuPlaneDrag(DiscoverPartition.entries)
@@ -127,7 +131,7 @@ fun DiscoverScreen(manager: SourceManager, favorites: List<FavoriteItem>, favori
             DiscoverPartitionContent(manager, favorites, favoriteKeys, onFollow, onOpen, onLatest,
                 onSourceManagement, readingTitles, refreshRequest, displayed, { partition = it }, downloadEntry,
                 partition, partitionDrag, partitionPhase, onOpenPixivArtwork, onOpenPixivArtist, onSearchKeyword,
-                onWatchLater, watchLaterKeys)
+                onWatchLater, watchLaterKeys, onToggleNightMode, nightMode)
         }
     }
 }
@@ -140,7 +144,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     partition: DiscoverPartition, onPartition: (DiscoverPartition) -> Unit, downloadEntry: @Composable () -> Unit,
     selectedPartition: DiscoverPartition, partitionDrag: WenkuPlaneDrag<DiscoverPartition>, partitionPhase: State<Float>,
     onOpenPixivArtwork: ((String) -> Unit)?, onOpenPixivArtist: ((String) -> Unit)?, onSearchKeyword: ((String) -> Unit)? = null,
-    onWatchLater: ((SearchBook, Boolean) -> Unit)? = null, watchLaterKeys: Set<String> = emptySet()) {
+    onWatchLater: ((SearchBook, Boolean) -> Unit)? = null, watchLaterKeys: Set<String> = emptySet(),
+    onToggleNightMode: (() -> Unit)? = null, nightMode: Boolean = com.example.ui.theme.LocalAppDarkTheme.current) {
     val (store, revision) = rememberDiscoverStore(partition)
     val model: DiscoverViewModel = viewModel(key = "discover_${partition.name}", factory = remember(manager, store) {
         object : ViewModelProvider.Factory {
@@ -459,11 +464,16 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
         val variants = work.variants.map { it.book }
         if (next) {
             val book = variants.firstOrNull { favoriteKey(it.sourceId, it.id) in watchLaterKeys } ?: work.book
-            if (onWatchLater != null) onWatchLater(book, true)
-            else onFollow(work.book, true)
+            if (onWatchLater != null) {
+                onWatchLater(book, true)
+                com.example.ui.components.AppToast.makeText(context, com.example.i18n.AppLocale.t("已加入稍后再看"), android.widget.Toast.LENGTH_SHORT).show()
+            } else onFollow(work.book, true)
         } else {
             variants.filter { favoriteKey(it.sourceId, it.id) in watchLaterKeys }.forEach { book ->
-                if (onWatchLater != null) onWatchLater(book, false) else onFollow(book, false)
+                if (onWatchLater != null) {
+                    onWatchLater(book, false)
+                    com.example.ui.components.AppToast.makeText(context, com.example.i18n.AppLocale.t("已移出稍后再看"), android.widget.Toast.LENGTH_SHORT).show()
+                } else onFollow(book, false)
             }
         }
     }
@@ -576,7 +586,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
         .onGloballyPositioned { screenOffset = it.positionInWindow() }
         .discoverSpotlight(menuWork != null, menuBounds, screenOffset)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
-        val tabletControls = com.example.ui.adaptive.rememberWindowPosture().isTablet
+        val postureRoot = com.example.ui.adaptive.rememberWindowPosture()
+        val tabletControls = postureRoot.isTablet
         Column(Modifier.align(Alignment.TopCenter).widthIn(max = 1280.dp).fillMaxSize()) {
             // ═══ Saki 发现页紧凑顶栏：标题 + 漫画/小说切换 + 搜索胶囊 + 下载/设置，全部合并到最上面一行 ═══
             Row(
@@ -597,12 +608,15 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                 )
                 Spacer(Modifier.weight(1f))
                 com.example.ui.discover.DiscoverPartitionSwitch(selectedPartition, onPartition)
+                // 右上角：日夜模式快捷切换（原刷新按钮位置；刷新改为下拉手势）
                 com.example.ui.components.CompactCircleButton(
-                    icon = Icons.Outlined.Refresh,
-                    contentDescription = com.example.i18n.AppLocale.t("刷新发现"),
-                    onClick = { light(); refreshVisibleFeed() },
-                    selected = refreshing,
-                    tint = if (refreshing) MaterialTheme.colorScheme.primary else null,
+                    icon = if (nightMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                    contentDescription = if (nightMode) com.example.i18n.AppLocale.t("切换为日间模式") else com.example.i18n.AppLocale.t("切换为夜间模式"),
+                    onClick = {
+                        light()
+                        onToggleNightMode?.invoke()
+                    },
+                    tint = MaterialTheme.colorScheme.primary,
                 )
                 com.example.ui.components.CompactCircleButton(
                     icon = Icons.Outlined.Tune,
@@ -619,7 +633,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
             )
             com.example.ui.adaptive.AdaptiveWorkspace(
                 // Use net width after navigation. The workspace handles a real vertical hinge separately.
-                splitAt = if (com.example.ui.adaptive.rememberWindowPosture().isCompactHeight) 2000.dp else 840.dp,
+                splitAt = if (postureRoot.isCompactHeight) 2000.dp else 840.dp,
                 sidebarWidth = 284.dp,
                 landscapeOnly = true,
                 modifier = Modifier.fillMaxSize(),
@@ -640,7 +654,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
             ) { split ->
                 // 列数只看结果区实宽：Adaptive 让封面保持稳定尺寸，
                 // 不再用整屏 Configuration 宽算 Fixed 列（840dp 减导航后会把封面放大）。
-                val compactHeight = com.example.ui.adaptive.rememberWindowPosture().isCompactHeight
+                val compactHeight = postureRoot.isCompactHeight
+                val isTabletPosture = postureRoot.isTablet
                 val cells = when {
                     !gridLayout && windowWidth >= 600 && !compactHeight -> GridCells.Adaptive(if (layout == DiscoverLayout.LARGE) 230.dp else if (split) 264.dp else 340.dp)
                     !gridLayout -> GridCells.Fixed(1)
@@ -873,7 +888,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                             val face = remember(work.book.sourceId, work.book.id, work.book.cover) { CatalogAnchor() }
                             val followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in watchLaterKeys }
                             val sourceLabel = sources.firstOrNull { it.id == work.book.sourceId }?.name ?: work.book.sourceId
-                            if (layout == DiscoverLayout.GRID && !com.example.ui.adaptive.rememberWindowPosture().isTablet) {
+                            if (layout == DiscoverLayout.GRID && !isTabletPosture) {
                                 com.example.ui.discover.DiscoverCompactGridCard(
                                     work = work,
                                     followed = followed,
@@ -956,8 +971,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                         LocalLayoutDirection.current == LayoutDirection.Rtl)
                 }
             ) {
-                val followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in favoriteKeys }
-                val actions = listOf(Triple(Icons.Outlined.FavoriteBorder, if (followed) com.example.i18n.AppLocale.t("取消喜欢") else com.example.i18n.AppLocale.t("加入我喜欢的"), { follow(work, !followed) }),
+                val followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in watchLaterKeys.ifEmpty { favoriteKeys } }
+                val actions = listOf(Triple(if (followed) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (followed) com.example.i18n.AppLocale.t("移出稍后再看") else com.example.i18n.AppLocale.t("加入稍后再看"), { follow(work, !followed) }),
                     Triple(Icons.Outlined.VisibilityOff, com.example.i18n.AppLocale.t("不感兴趣"), { block(work) }), Triple(Icons.Outlined.Share, com.example.i18n.AppLocale.t("分享"), { share(work) }))
                 actions.forEachIndexed { index, action ->
                     com.example.ui.components.PullOutDropdownMenuItem(

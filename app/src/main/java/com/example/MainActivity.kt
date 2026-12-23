@@ -985,6 +985,8 @@ class MainActivity : ComponentActivity() {
                                                 favorites = if (dockPrivacy.favoritesProtected) emptyList() else favoriteItems,
                                                 favoriteKeys = favoriteKeys,
                                                 onFollow = { book, next -> viewModel.toggleFavorite(book, next) },
+                                                onToggleNightMode = { viewModel.updateAutoNightMode(!autoNightMode) },
+                                                nightMode = autoNightMode,
                                                 watchLaterKeys = com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle().value.toSet(),
                                                 onWatchLater = { book, next ->
                                                     val entity = com.example.data.favorite.FavoriteEntity(

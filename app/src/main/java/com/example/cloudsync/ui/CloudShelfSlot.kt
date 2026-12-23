@@ -124,38 +124,56 @@ fun CloudShelfSlot(
                     }
                 }
             }
-            val result = if (restored) {
-                withContext(Dispatchers.IO) { api.fetchRemoteFavorites() }
-            } else {
-                Result.failure(CloudApiError.Unauthorized("未登录"))
-            }
-            if (result == null) {
-                items = emptyList()
-                error = "${source.displayName} 暂不支持云端收藏同步"
-            } else {
-                result.fold(
-                    onSuccess = { items = it; error = "" },
-                    onFailure = { e ->
-                        // 远程拉取失败/为空时，回退到上次云端同步缓存，不让页面变成“空收藏夹”
-                        val fallback = cachedFavorites.map { c ->
-                            RemoteFavorite(
-                                comicId = c.comicId, title = c.title, coverUrl = c.coverUrl,
-                                folderId = c.folderSyncId, favoritedAt = c.remoteUpdatedAt,
-                            )
-                        }
-                        if (fallback.isNotEmpty()) {
-                            items = fallback
-                            error = ""
-                        } else {
-                            items = emptyList()
-                            error = when (e) {
-                                is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
-                                else -> e.message ?: tr("加载云端收藏失败")
+            // 首次加载失败自动重试 2 次；每次重试前重新恢复会话/用账密重登
+            var result: Result<List<RemoteFavorite>>? = null
+            var lastError: Throwable? = null
+            for (attempt in 0 until 3) {
+                if (attempt > 0) {
+                    kotlinx.coroutines.delay(600L * attempt)
+                    if (creds.isNotEmpty()) {
+                        withContext(Dispatchers.IO) { runCatching { api.restoreSession(creds) } }
+                        if (!restored) {
+                            val user = creds["username"].orEmpty()
+                            val pass = creds["password"].orEmpty()
+                            if (user.isNotBlank() && pass.isNotBlank()) {
+                                restored = withContext(Dispatchers.IO) { runCatching { api.login(user, pass) }.isSuccess }
                             }
                         }
-                    },
-                )
+                    }
+                }
+                if (!restored) {
+                    result = Result.failure(CloudApiError.Unauthorized("未登录"))
+                    break
+                }
+                val r = withContext(Dispatchers.IO) { runCatching { api.fetchRemoteFavorites() }.getOrNull() }
+                    ?: Result.failure<List<RemoteFavorite>>(CloudApiError.Business("加载云端收藏失败"))
+                if (r.isSuccess) { result = r; lastError = null; break }
+                lastError = r.exceptionOrNull()
+                if (lastError is CloudApiError.Unauthorized) break
             }
+            val finalResult = result ?: Result.failure(lastError ?: CloudApiError.Business("加载云端收藏失败"))
+            finalResult.fold(
+                onSuccess = { items = it; error = "" },
+                onFailure = { e ->
+                    // 远程拉取失败/为空时，回退到上次云端同步缓存，不让页面变成“空收藏夹”
+                    val fallback = cachedFavorites.map { c ->
+                        RemoteFavorite(
+                            comicId = c.comicId, title = c.title, coverUrl = c.coverUrl,
+                            folderId = c.folderSyncId, favoritedAt = c.remoteUpdatedAt,
+                        )
+                    }
+                    if (fallback.isNotEmpty()) {
+                        items = fallback
+                        error = ""
+                    } else {
+                        items = emptyList()
+                        error = when (e) {
+                            is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
+                            else -> e.message ?: tr("加载云端收藏失败")
+                        }
+                    }
+                },
+            )
             loadedSource = source.id
         } finally {
             loading = false
@@ -243,9 +261,13 @@ fun CloudShelfSlot(
                     }
                 }
             }
-        } else if (loading) {
+        } else if (loading && items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(tr("正在加载云端收藏…"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(tr("正在加载云端收藏…"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                    Text(tr("首次加载失败会自动重试 2 次"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                }
             }
         } else if (error.isNotBlank()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -289,8 +311,10 @@ fun CloudShelfSlot(
                             author = "",
                             cover = item.coverUrl,
                         )
-                        // 先用云端账号把本地 JS 源（js_jm / js_copy_manga）登录一次再打开，避免「点进去无法阅读」
-                        cloudViewModel.syncJsSourceLogin(source) { onOpenFavorite(book) }
+                        // 立即打开详情（不阻塞等待登录）；同时后台用云端账号把本地 JS 源登录一次，
+                        // 详情页加载章节时若已完成登录即可正常读
+                        onOpenFavorite(book)
+                        cloudViewModel.syncJsSourceLogin(source) {}
                     }
                 }
             }
@@ -324,6 +348,10 @@ fun CloudShelfSlot(
 private fun RemoteFavoriteCard(item: RemoteFavorite, source: CloudSource, onClick: () -> Unit) {
     val context = LocalContext.current
     val imageLoader = remember(context) { GenericCoverLoader.get(context) }
+    val model = remember(item.coverUrl) {
+        if (item.coverUrl == null) null
+        else ImageRequest.Builder(context).data(item.coverUrl).build()
+    }
     Column(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -335,9 +363,9 @@ private fun RemoteFavoriteCard(item: RemoteFavorite, source: CloudSource, onClic
                 .clip(RoundedCornerShape(4.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
         ) {
-            if (item.coverUrl != null) {
+            if (model != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(item.coverUrl).crossfade(true).build(),
+                    model = model,
                     imageLoader = imageLoader,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,

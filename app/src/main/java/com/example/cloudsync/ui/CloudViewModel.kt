@@ -13,6 +13,7 @@ import com.example.cloudsync.data.CloudSyncLogEntity
 import com.example.cloudsync.repo.CloudSyncRepository
 import com.example.data.AppDatabase
 import com.example.data.favorite.FavoriteDao
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,7 +75,7 @@ class CloudViewModel(application: Application) : AndroidViewModel(application) {
      * 这样从云端收藏点开作品时，本地书源带着登录态可正常读（否则会提示登录/无法加载）。
      */
     fun syncJsSourceLogin(source: CloudSource, onDone: (Boolean) -> Unit = {}) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val credsJson = credentialStore.read(CloudCredentialStore.keyFor(source.id)).orEmpty()
             val creds = runCatching {
                 val obj = org.json.JSONObject(credsJson)

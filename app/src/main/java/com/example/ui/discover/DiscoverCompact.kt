@@ -228,6 +228,9 @@ fun DiscoverCompactGridCard(
         if (work.book.sourceId == "zlibrary") com.example.library.ZLibraryCoverLoader.get(context)
         else GenericCoverLoader.get(context)
     }
+    val coverModel = remember(coverUrl) {
+        coverUrl?.let { coil.request.ImageRequest.Builder(context).data(it).build() }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -241,12 +244,9 @@ fun DiscoverCompactGridCard(
                 .clip(RoundedCornerShape(4.dp))
                 .background(colors.surfaceVariant.copy(alpha = 0.5f)),
         ) {
-            if (coverUrl != null) {
+            if (coverModel != null) {
                 AsyncImage(
-                    model = coil.request.ImageRequest.Builder(context)
-                        .data(coverUrl)
-                        .crossfade(true)
-                        .build(),
+                    model = coverModel,
                     imageLoader = imageLoader,
                     contentDescription = work.book.title,
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
