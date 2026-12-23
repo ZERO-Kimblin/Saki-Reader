@@ -165,6 +165,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     val layout = remember(store, revision) { store.layout() }
     val selected = store.selection("categories") - DiscoverTaxonomy.roots.map { it.id }.toSet()
     val blocked = store.selection("blocked")
+    val blockedTags = remember(store, revision) { store.blockedTags() }
+    val blockedKeywords = remember(store, revision) { store.blockedKeywords() }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var statusFilter by rememberSaveable(sourceId) { mutableStateOf(SerialStatus.ALL) }
     var nativeFeed by rememberSaveable(sourceId) { mutableStateOf<String?>(store.string("feed_$sourceId", "native").ifBlank { null }) }
@@ -310,9 +312,10 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     val displayDimension = if (comicMenu == null) dimension else comicMenu.active.dimension ?: DiscoverDimension.UPDATES
     val statusScope = discoverStatusScope(dimension, range, nativeFeed, nativeCategory, currentCatalog)
     val effectiveStatus = statusScope.effectiveStatus(statusFilter)
-    val rows = remember(state.entries, sourceId, dimension, range, state.catalogs, selected, blocked, statusFilter, favorites, readingTitles, revision, nativeFeed, nativeCategory) {
+    val rows = remember(state.entries, sourceId, dimension, range, state.catalogs, selected, blocked, blockedTags, blockedKeywords, statusFilter, favorites, readingTitles, revision, nativeFeed, nativeCategory) {
         val merged = filterWorkStatus(DiscoverEngine.merge(state.entries, displayDimension, sourceId == "aggregate"), effectiveStatus).filter { work ->
-            work.key !in blocked && work.variants.none { DiscoverEngine.identity(it) in blocked } && DiscoverTaxonomy.matches(work.tags, selected)
+            work.key !in blocked && work.variants.none { DiscoverEngine.identity(it) in blocked } &&
+                !DiscoverBlocking.isBlocked(work, blockedTags, blockedKeywords) && DiscoverTaxonomy.matches(work.tags, selected)
         }
         val favoriteAuthors = favorites.map { it.favorite.author }.filter { it.isKnownComicAuthor() }.toSet()
         if (store.flag("personalization") && nativeFeed == null && nativeCategory == null)
@@ -608,8 +611,8 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                 val cells = when {
                     !gridLayout && windowWidth >= 600 && !compactHeight -> GridCells.Adaptive(if (layout == DiscoverLayout.LARGE) 230.dp else if (split) 264.dp else 340.dp)
                     !gridLayout -> GridCells.Fixed(1)
-                    split || (windowWidth >= 600 && !compactHeight) -> GridCells.Adaptive(156.dp)
-                    else -> GridCells.Fixed(2)
+                    split || (windowWidth >= 600 && !compactHeight) -> GridCells.Adaptive(140.dp)
+                    else -> GridCells.Fixed(3)
                 }
             PullToRefreshBox(
                 isRefreshing = refreshing,

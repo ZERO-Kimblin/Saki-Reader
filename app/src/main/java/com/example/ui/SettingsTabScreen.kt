@@ -113,6 +113,7 @@ fun SettingsTabScreen(
     onOpenCacheManager: (() -> Unit)? = null,
     onOpenCredentialVault: (() -> Unit)? = null,
     onOpenNetworkToolbox: (() -> Unit)? = null,
+    onOpenCloudSync: (() -> Unit)? = null,
     /* ── 神回（GodMoment）设置分组 ── */
     godSettings: com.example.god.GodMomentSettingsStore? = null,
     onOpenGodRanking: (() -> Unit)? = null,
@@ -325,6 +326,18 @@ fun SettingsTabScreen(
                             subtitle = str.t("浏览布局、推荐偏好与屏蔽管理"),
                             onClick = { showDiscoverSettings = true }
                         )
+                    }
+                }
+                onOpenCloudSync?.let { open ->
+                    item(key = "cloud_sync") {
+                        SettingsGroup {
+                            SettingsNavigationCard(
+                                title = str.t("云同步书架"),
+                                symbol = WenkuSymbol.Sync,
+                                subtitle = str.t("云端收藏单独管理，不与本地书架混在一起"),
+                                onClick = open
+                            )
+                        }
                     }
                 }
                 }

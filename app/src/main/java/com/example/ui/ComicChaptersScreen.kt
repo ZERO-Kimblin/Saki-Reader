@@ -399,16 +399,23 @@ fun ComicChaptersScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 左下角：下载书籍或漫画（收藏入口在顶部操作条「收藏」）
+            val downloadTargets = ordered.filter { !it.chapter.external || it.chapter.externalUrl != null }
+                .ifEmpty { ordered }.map { it.chapter }
             Box(
                 modifier = Modifier
-                    .size(width = 48.dp, height = 48.dp)
-                    .longPressDetector(onLongPress = onFavoriteLongPress),
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MintPrimary.copy(alpha = 0.12f))
+                    .clickable(enabled = downloadTargets.isNotEmpty()) { onDownloadAll(downloadTargets) }
+                    .semantics { contentDescription = com.example.i18n.AppLocale.t("下载书籍或漫画") },
                 contentAlignment = Alignment.Center,
             ) {
-                FavoriteHeartIcon(
-                    favorite = favorite,
-                    enabled = favoriteEnabled,
-                    onToggle = onToggleFavorite,
+                Icon(
+                    imageVector = Icons.Filled.Download,
+                    contentDescription = tr("下载书籍或漫画"),
+                    tint = MintPrimary,
+                    modifier = Modifier.size(22.dp),
                 )
             }
             Spacer(Modifier.width(4.dp))
@@ -1594,8 +1601,8 @@ private fun ComicHeroHeader(
             ) {
                 if (onAddToLocalShelf != null) {
                     SakiHeroActionButton(
-                        icon = Icons.Filled.Download,
-                        label = tr("加入本地书架"),
+                        icon = Icons.Filled.Star,
+                        label = tr("收藏"),
                         onClick = onAddToLocalShelf,
                         modifier = Modifier.weight(1f),
                     )

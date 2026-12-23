@@ -54,6 +54,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Image
 import com.example.data.CoverTarget
 import com.example.data.favorite.FavoriteItem
@@ -291,6 +293,13 @@ fun HomeScreen(
     val shelfPrefs = remember(shelfContext) { com.example.data.PreferencesManager(shelfContext) }
     var use3dShelf by remember(shelfPrefs) { mutableStateOf(shelfPrefs.shelfUses3dView) }
     var use3dFavorites by remember(shelfPrefs) { mutableStateOf(shelfPrefs.favoritesUse3dView) }
+    /* ── Saki Reader：小说 / 漫画书架分开 + 阅读状态筛选（正在读 / 想读 / 已读完）── */
+    var shelfKind by rememberSaveable { mutableStateOf("comic") }
+    var shelfStatusFilter by rememberSaveable { mutableStateOf("all") }
+    val kindBooks = remember(books, shelfKind) { books.filter { it.isComic == (shelfKind == "comic") } }
+    val kindFavorites = remember(favoriteItems, shelfKind) {
+        if (shelfKind == "comic") favoriteItems else emptyList()
+    }
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -408,10 +417,10 @@ fun HomeScreen(
             (protectedCategoryNames + categories.filter { it.isProtected }.map { it.name }) - unlockedNames
         }
     }
-    val accessibleBooks = remember(books, categories, privacyModeEnabled, inaccessibleCategories, unlockedCategoryIds) {
-        if (!privacyModeEnabled) books else {
+    val accessibleBooks = remember(kindBooks, categories, privacyModeEnabled, inaccessibleCategories, unlockedCategoryIds) {
+        if (!privacyModeEnabled) kindBooks else {
             val policy = ShelfMembershipAccess(categories)
-            books.filter { !it.inaccessible(inaccessibleCategories) && policy.allows(it, unlockedCategoryIds) }
+            kindBooks.filter { !it.inaccessible(inaccessibleCategories) && policy.allows(it, unlockedCategoryIds) }
         }
     }
     // Hidden work cannot disclose even the presence of an uncategorized item.
@@ -469,6 +478,15 @@ fun HomeScreen(
     val filteredBooks = remember(shelfCards, selectedCategory, selectedCategoryLocked) {
         if (selectedCategoryLocked) emptyList() else shelfCards.filter { it.inCategory(selectedCategory) }
     }
+    // 阅读状态筛选：正在读（已开卷未读完）/ 想读（未开卷）/ 已读完
+    val statusBooks = remember(filteredBooks, shelfStatusFilter) {
+        when (shelfStatusFilter) {
+            "reading" -> filteredBooks.filter { !it.isFinished && (it.currentChapterIndex > 0 || it.lastReadTime > it.addedTime) }
+            "want" -> filteredBooks.filter { !it.isFinished && it.currentChapterIndex <= 0 && it.lastReadTime <= it.addedTime }
+            "finished" -> filteredBooks.filter { it.isFinished }
+            else -> filteredBooks
+        }
+    }
     fun booksForCards(keys: Collection<String>): List<Book> {
         val byId = accessibleBooks.associateBy { it.id }
         return keys.flatMap { key ->
@@ -491,14 +509,14 @@ fun HomeScreen(
     val shelfReflowScope = rememberCoroutineScope()
     var categoryToDelete by remember { mutableStateOf<com.example.data.CategoryEntity?>(null) }
     val shelfRank = ranksByScope[CategoryBoard.SHELF.name to (activeShelf?.item()?.selectionId ?: 0)].orEmpty()
-    val sortedBooks = remember(filteredBooks, sortBy, shelfDescending, shelfRank) {
+    val sortedBooks = remember(statusBooks, sortBy, shelfDescending, shelfRank) {
         if (sortBy == SHELF_MANUAL.toInt()) return@remember workOrder(
-            filteredBooks, shelfRank, shelfDescending, Book::orderKey, shelfLegacyOrder, shelfArrivalOrder)
+            statusBooks, shelfRank, shelfDescending, Book::orderKey, shelfLegacyOrder, shelfArrivalOrder)
         val ordered = when (sortBy) {
-            1 -> sortShelfBooksByTitle(filteredBooks)
-            2 -> filteredBooks.sortedBy { it.lastReadTime }
-            3 -> filteredBooks.sortedBy { it.addedTime }
-            else -> if (coordinator == null) filteredBooks else filteredBooks.sortedBy { it.id }
+            1 -> sortShelfBooksByTitle(statusBooks)
+            2 -> statusBooks.sortedBy { it.lastReadTime }
+            3 -> statusBooks.sortedBy { it.addedTime }
+            else -> if (coordinator == null) statusBooks else statusBooks.sortedBy { it.id }
         }
         if (shelfDescending) ordered.asReversed() else ordered
     }
@@ -670,14 +688,14 @@ fun HomeScreen(
     }
 
     // 「我喜欢的」板块：分类筛选 + 排序（与书架各自的选中项互不干涉）
-    val favoriteGroupCounts = remember(favoriteItems, favoritePrefsRow.showCounts, favoritesLocked, manager == CategoryBoard.FAVORITES) {
+    val favoriteGroupCounts = remember(kindFavorites, favoritePrefsRow.showCounts, favoritesLocked, manager == CategoryBoard.FAVORITES) {
         if (favoritesLocked || (!favoritePrefsRow.showCounts && manager != CategoryBoard.FAVORITES)) emptyMap()
-        else favoriteItems.asSequence().flatMap { it.favorite.memberNames.asSequence() }.groupingBy { it }.eachCount()
+        else kindFavorites.asSequence().flatMap { it.favorite.memberNames.asSequence() }.groupingBy { it }.eachCount()
     }
     var showEmptyFavoriteDefault by rememberSaveable { mutableStateOf(false) }
-    val favoriteTabs = remember(favoriteItems, favoriteGroups, favoritesLocked, showEmptyFavoriteDefault) {
+    val favoriteTabs = remember(kindFavorites, favoriteGroups, favoritesLocked, showEmptyFavoriteDefault) {
         if (favoritesLocked) emptyList() else favoriteGroups.filter { group ->
-            !group.system || showEmptyFavoriteDefault || favoriteItems.any { it.favorite.inCategory(DEFAULT_CATEGORY) }
+            !group.system || showEmptyFavoriteDefault || kindFavorites.any { it.favorite.inCategory(DEFAULT_CATEGORY) }
         }
     }
     val activeFavorite = if (coordinator == null)
@@ -691,9 +709,9 @@ fun HomeScreen(
         legacyFavorite = item.name
         coordinator?.save(CategoryBoard.FAVORITES) { it.copy(activeId = item.selectionId) }
     }
-    LaunchedEffect(activeFavorite?.id, favoritePrefsRow.activeId, favoriteItems.isEmpty()) {
+    LaunchedEffect(activeFavorite?.id, favoritePrefsRow.activeId, kindFavorites.isEmpty()) {
         paneLifecycle.awaitPaneSelection()
-        if (activeFavorite != null && coordinator != null && !favoritesLocked && favoriteItems.isNotEmpty() &&
+        if (activeFavorite != null && coordinator != null && !favoritesLocked && kindFavorites.isNotEmpty() &&
             activeFavorite.selectionId != favoritePrefsRow.activeId &&
             preferences.any { it.board == CategoryBoard.FAVORITES.name }) chooseFavorite(activeFavorite)
     }
@@ -701,8 +719,8 @@ fun HomeScreen(
         ?: if (coordinator == null) fallbackFavoriteSort else com.example.ui.favorite.FavoriteSort.RECENT_FAVORITE
     val favoriteDesc = if (activeFavorite?.mode.isNullOrBlank()) favoriteSort.name.startsWith("RECENT_")
         else activeFavorite?.descending == true
-    val favFiltered = remember(favoriteItems, favoriteCategory, favoritesLocked) {
-        if (favoritesLocked) emptyList() else favoriteItems.filter { it.favorite.inCategory(favoriteCategory) }
+    val favFiltered = remember(kindFavorites, favoriteCategory, favoritesLocked) {
+        if (favoritesLocked) emptyList() else kindFavorites.filter { it.favorite.inCategory(favoriteCategory) }
     }
     val favoriteRank = ranksByScope[CategoryBoard.FAVORITES.name to (activeFavorite?.selectionId ?: 0)].orEmpty()
     val favSorted = remember(favFiltered, favoriteSort, favoriteDesc, favoriteRank) {
@@ -1390,7 +1408,7 @@ fun HomeScreen(
                             state = search,
                             books = shelfCards,
                             downloadedComics = downloadedComics,
-                            favorites = favoriteItems,
+                            favorites = kindFavorites,
                             inaccessibleCategories = inaccessibleCategories,
                             favoritesLocked = favoritesLocked,
                             onBookClick = { book -> dismissSearchKeyboard(); openShelfCard(book) },
@@ -1426,27 +1444,37 @@ fun HomeScreen(
                         Column(Modifier.fillMaxSize()) {
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // ═══ Saki Reader：本地收藏 / 云端收藏切换条 ═══
-                        if (cloudSlot != null) {
-                            com.example.cloudsync.ui.ShelfSourceSwitch(
-                                showsCloud = shelfShowsCloud,
-                                onToggle = onToggleCloud,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = shelfSidePadding, vertical = 2.dp),
-                            )
-                            if (shelfShowsCloud) {
-                                Box(modifier = Modifier.fillMaxSize().weight(1f)) {
-                                    cloudSlot()
+                        // ═══ Saki Reader：漫画 / 小说书架分开（云端书架已移至「云同步」）═══
+                        Box(Modifier.fillMaxWidth().padding(horizontal = shelfSidePadding, vertical = 2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    ShelfScopePill(tr("漫画"), Icons.Filled.Palette, shelfKind == "comic") {
+                                        shelfKind = "comic"; shelfStatusFilter = "all"; shelfSelection.exitSelection()
+                                    }
+                                    ShelfScopePill(tr("小说"), Icons.Filled.Bookmark, shelfKind == "novel") {
+                                        shelfKind = "novel"; shelfStatusFilter = "all"; shelfSelection.exitSelection()
+                                    }
                                 }
-                                return@Column
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    ShelfStatusChip(tr("全部"), shelfStatusFilter == "all") { shelfStatusFilter = "all" }
+                                    ShelfStatusChip(tr("正在读"), shelfStatusFilter == "reading") { shelfStatusFilter = "reading" }
+                                    ShelfStatusChip(tr("想读"), shelfStatusFilter == "want") { shelfStatusFilter = "want" }
+                                    ShelfStatusChip(tr("已读完"), shelfStatusFilter == "finished") { shelfStatusFilter = "finished" }
+                                }
                             }
                         }
 
                         // MAIN INTERFACE SCROLLABLE LAYOUT
                         // 「我喜欢的」是并列板块：即使书架一本本地书都没有，只要还有收藏，
                         // 也得把整页（含收藏板块）渲染出来 —— 只有两边都空才走整页空态。
-                        if (accessibleBooks.isEmpty() && favoriteItems.isEmpty() && !favoritesLocked &&
+                        if (accessibleBooks.isEmpty() && kindFavorites.isEmpty() && !favoritesLocked &&
                             inaccessibleCategories.isEmpty() && shelfGroups.none { !it.system } &&
                             favoriteGroups.none { !it.system }) {
                             Text(
@@ -2208,7 +2236,7 @@ fun HomeScreen(
                                         "02", "FAVOURITE COLLECTION", str.t("我喜欢的"),
                                         if (favoritesLocked) str.t("已锁定") else readerPluralResource(R.plurals.shelf_book_count, favSorted.size, favSorted.size),
                                     ) {
-                                        if (!favoritesLocked && favoriteItems.isNotEmpty()) {
+                                        if (!favoritesLocked && kindFavorites.isNotEmpty()) {
                                             ShelfViewControl(use3dFavorites) {
                                                 if (WenkuVolumeFlightBridge.request == null && host?.request == null) {
                                                     use3dFavorites = !use3dFavorites
@@ -3106,4 +3134,38 @@ private fun Modifier.revealActiveTab(selected: Boolean, scroll: ScrollState): Mo
         val start = coordinates.positionInParent().x.toInt().coerceAtLeast(0)
         bounds = start to start + coordinates.size.width
     }
+}
+
+/* ── Saki Reader：书架「漫画 / 小说」切换胶囊与阅读状态筛选 ── */
+@Composable
+private fun ShelfScopePill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
+    val tint = if (selected) MintPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) MintPrimary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            .border(0.5.dp, if (selected) MintPrimary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = tint)
+    }
+}
+
+@Composable
+private fun ShelfStatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) MintPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        fontSize = 11.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+    )
 }

@@ -66,11 +66,55 @@ fun DiscoverSettings(partition: DiscoverPartition? = null, onDismissRequest: () 
     if (blockedOpen) AcrylicDialog(onDismissRequest = { blockedOpen = false }, title = { Text(tr("屏蔽管理")) },
         text = {
             val blocked = store.blockedWorks()
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                if (blocked.isEmpty()) Text(tr("还没有屏蔽作品"))
+            val blockedTags = store.blockedTags()
+            val blockedKeywords = store.blockedKeywords()
+            var tagInput by remember { mutableStateOf("") }
+            var keywordInput by remember { mutableStateOf("") }
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("屏蔽作品"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (blocked.isEmpty()) Text(tr("还没有屏蔽作品"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 blocked.forEach { (key, title) ->
                     PullOutTextButton(onClick = { store.unblock(key) }) {
                         Text("解除 · $title")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                Text(tr("屏蔽标签"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = tagInput, onValueChange = { tagInput = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("输入要屏蔽的标签")) },
+                    )
+                    AppActionButton(tr("添加"), {
+                        val value = tagInput.trim()
+                        if (value.isNotEmpty()) { store.addBlockedTag(value); tagInput = "" }
+                    }, variant = AppButtonVariant.Primary)
+                }
+                if (blockedTags.isEmpty()) Text(tr("还没有屏蔽标签"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else blockedTags.forEach { tag ->
+                    PullOutTextButton(onClick = { store.removeBlockedTag(tag) }) {
+                        Text("解除 · $tag")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                Text(tr("屏蔽关键词"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = keywordInput, onValueChange = { keywordInput = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("输入要屏蔽的关键词")) },
+                    )
+                    AppActionButton(tr("添加"), {
+                        val value = keywordInput.trim()
+                        if (value.isNotEmpty()) { store.addBlockedKeyword(value); keywordInput = "" }
+                    }, variant = AppButtonVariant.Primary)
+                }
+                if (blockedKeywords.isEmpty()) Text(tr("还没有屏蔽关键词"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else blockedKeywords.forEach { keyword ->
+                    PullOutTextButton(onClick = { store.removeBlockedKeyword(keyword) }) {
+                        Text("解除 · $keyword")
                     }
                 }
             }

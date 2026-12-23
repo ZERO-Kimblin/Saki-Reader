@@ -465,7 +465,8 @@ class LibraryViewModel private constructor(
             try {
                 val cached = _novelPages.value[chapter.id]
                 val result = if (cached != null) SourceResult.Success(NovelChapterContent(cached.text, cached.blocks))
-                    else source.getChapterContent(chapter.id)
+                    else withTimeoutOrNull(20_000) { source.getChapterContent(chapter.id) }
+                        ?: SourceResult.Error(SourceException.NetworkError(tr("加载超时，请重试或更换书源")))
                 if (request != novelRequestSeq || _comicBook.value?.id != book?.id || _comicBook.value?.sourceId != book?.sourceId) return@launch
                 when (result) {
                     is SourceResult.Success -> {
@@ -804,7 +805,9 @@ class LibraryViewModel private constructor(
             _comicChaptersError.value = null
             _comicChaptersWebsiteAction.value = null
             try {
-                val result = source.getChapters(book.id)
+                // 任何源都不允许无限挂起：超时统一快速失败，避免详情页一直转圈。
+                val result: SourceResult<List<ComicChapter>> = withTimeoutOrNull(15_000) { source.getChapters(book.id) }
+                    ?: SourceResult.Error(SourceException.NetworkError(tr("连接超时，请稍后重试或更换书源")))
                 if (requestSeq != chaptersRequestSeq) return@launch
                 when (result) {
                     is SourceResult.Success -> {

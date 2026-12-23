@@ -333,6 +333,11 @@ class SourceViewModel(
     val speedTesting = _speedTesting.asStateFlow()
     private val _speedProgress = MutableStateFlow(0 to 0)
     val speedProgress = _speedProgress.asStateFlow()
+    /** 本次测速得到的「正常值」上限（毫秒）；不可用或超过它的源可一键屏蔽。 */
+    private val _speedThreshold = MutableStateFlow<Long?>(null)
+    val speedThreshold = _speedThreshold.asStateFlow()
+    private val _speedBlockedCount = MutableStateFlow(0)
+    val speedBlockedCount = _speedBlockedCount.asStateFlow()
 
     /** 对所有已启用书源测速：以一次真实搜索耗时作为延迟，超时/失败标记为不可用。 */
     fun testAllSourceSpeeds(keyword: String = "的") {
@@ -357,6 +362,8 @@ class SourceViewModel(
                         }
                     }
                 }
+                _speedThreshold.value = normalThreshold(_speedResults.value.values.mapNotNull { it.latencyMs })
+                _speedBlockedCount.value = 0
             } finally {
                 _speedTesting.value = false
             }
@@ -381,8 +388,48 @@ class SourceViewModel(
         }
     }
 
+    /** 正常值上限：以成功响应的中位延迟为基准，超过 2 倍且不短于 1.5 秒视为异常慢。 */
+    private fun normalThreshold(latencies: List<Long>): Long {
+        if (latencies.isEmpty()) return 1500L
+        val sorted = latencies.sorted()
+        val median = if (sorted.size % 2 == 1) sorted[sorted.size / 2]
+        else (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2
+        return maxOf(1500L, median * 2)
+    }
+
+    /**
+     * Saki Reader：一键自动屏蔽低于正常值的书源。
+     * 超时 / 不可用，或延迟高于 [speedThreshold] 的源会被停用（不再出现在发现与搜索里）。
+     */
+    fun blockSlowSources() {
+        if (_speedTesting.value) return
+        val results = _speedResults.value
+        if (results.isEmpty()) return
+        val threshold = _speedThreshold.value ?: normalThreshold(results.values.mapNotNull { it.latencyMs })
+        val losers = results.filter { (_, speed) -> speed.latencyMs == null || speed.latencyMs > threshold }.keys
+        if (losers.isEmpty()) { _speedBlockedCount.value = 0; return }
+        viewModelScope.launch(Dispatchers.IO) {
+            var count = 0
+            losers.forEach { id ->
+                runCatching { sourceManager.setSourceEnabled(id, false) }.onSuccess { count++ }
+            }
+            _speedBlockedCount.value = count
+            if (count > 0) refreshJsSources()
+        }
+    }
+
+    /** 当前测速结果里低于正常值的源数量（尚未屏蔽）。 */
+    fun slowSourceCount(): Int {
+        val results = _speedResults.value
+        if (results.isEmpty()) return 0
+        val threshold = _speedThreshold.value ?: normalThreshold(results.values.mapNotNull { it.latencyMs })
+        return results.count { (_, speed) -> speed.latencyMs == null || speed.latencyMs > threshold }
+    }
+
     fun clearSpeedResults() {
         _speedResults.value = emptyMap()
+        _speedThreshold.value = null
+        _speedBlockedCount.value = 0
     }
 
     /** Legacy callers can refresh the full catalog; the adult-content gate is retired. */

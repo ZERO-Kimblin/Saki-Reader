@@ -26,6 +26,8 @@ class DiscoverStore(context: Context, val partition: DiscoverPartition = Discove
 
     // All cache operations run on IO. Keep readers, eviction and cleanup across instances serialized.
     private companion object {
+        const val KEY_BLOCKED_TAGS = "blocked_tags"
+        const val KEY_BLOCKED_KEYWORDS = "blocked_keywords"
         val cacheLock = Any()
         val writes = Array(DiscoverPartition.entries.size) { Mutex() }
         val generations = java.util.concurrent.atomic.AtomicLongArray(DiscoverPartition.entries.size)
@@ -104,7 +106,23 @@ class DiscoverStore(context: Context, val partition: DiscoverPartition = Discove
         return labels.keys().asSequence().map { it to labels.getString(it) }.toList() +
             (selection("blocked") - grouped).map { it to it.removePrefix("title:").substringBefore('|') }
     }
-    fun clearBlocked() { prefs.edit().remove("blocked").remove("blocked_groups").remove("blocked_labels").apply() }
+    /* ── Saki Reader：屏蔽标签 / 屏蔽关键词（与屏蔽作品一起构成屏蔽管理） ── */
+    fun blockedTags(): Set<String> = selection(KEY_BLOCKED_TAGS).map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    fun blockedKeywords(): Set<String> = selection(KEY_BLOCKED_KEYWORDS).map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    fun addBlockedTag(tag: String) {
+        val t = tag.trim(); if (t.isNotEmpty()) put(KEY_BLOCKED_TAGS, selection(KEY_BLOCKED_TAGS) + t)
+    }
+    fun removeBlockedTag(tag: String) { put(KEY_BLOCKED_TAGS, selection(KEY_BLOCKED_TAGS) - tag) }
+    fun clearBlockedTags() { put(KEY_BLOCKED_TAGS, emptySet()) }
+    fun addBlockedKeyword(keyword: String) {
+        val k = keyword.trim(); if (k.isNotEmpty()) put(KEY_BLOCKED_KEYWORDS, selection(KEY_BLOCKED_KEYWORDS) + k)
+    }
+    fun removeBlockedKeyword(keyword: String) { put(KEY_BLOCKED_KEYWORDS, selection(KEY_BLOCKED_KEYWORDS) - keyword) }
+    fun clearBlockedKeywords() { put(KEY_BLOCKED_KEYWORDS, emptySet()) }
+    fun clearBlocked() {
+        prefs.edit().remove("blocked").remove("blocked_groups").remove("blocked_labels")
+            .remove(KEY_BLOCKED_TAGS).remove(KEY_BLOCKED_KEYWORDS).apply()
+    }
     internal data class CachedPage(val entries: List<DiscoverEntry>, val navigation: JSONObject?)
 
     fun readCache(key: String): List<DiscoverEntry> = readPage(key)?.entries.orEmpty()

@@ -323,6 +323,12 @@ fun SourceManagementScreen(
     val speedResults by viewModel.speedResults.collectAsStateWithLifecycle()
     val speedTesting by viewModel.speedTesting.collectAsStateWithLifecycle()
     val speedProgress by viewModel.speedProgress.collectAsStateWithLifecycle()
+    val speedThreshold by viewModel.speedThreshold.collectAsStateWithLifecycle()
+    val speedBlockedCount by viewModel.speedBlockedCount.collectAsStateWithLifecycle()
+    val slowSpeedCount = remember(speedResults, speedThreshold, speedBlockedCount) {
+        val threshold = speedThreshold ?: return@remember 0
+        speedResults.count { (_, speed) -> speed.latencyMs == null || speed.latencyMs > threshold }
+    }
     var sortBySpeed by rememberSaveable { mutableStateOf(false) }
     var showBreezeRepo by rememberSaveable { mutableStateOf(false) }
     var showYioveRepo by rememberSaveable { mutableStateOf(false) }
@@ -565,6 +571,10 @@ fun SourceManagementScreen(
                             sortBySpeed = sortBySpeed,
                             onTestAll = { viewModel.testAllSourceSpeeds() },
                             onToggleSort = { sortBySpeed = !sortBySpeed },
+                            thresholdMs = speedThreshold,
+                            slowCount = slowSpeedCount,
+                            blockedCount = speedBlockedCount,
+                            onBlockSlow = { viewModel.blockSlowSources() },
                             modifier = Modifier.wenkuPagePart(2),
                         )
                     }

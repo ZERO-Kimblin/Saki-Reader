@@ -66,6 +66,10 @@ internal fun SourceSpeedTestCard(
     sortBySpeed: Boolean,
     onTestAll: () -> Unit,
     onToggleSort: () -> Unit,
+    thresholdMs: Long? = null,
+    slowCount: Int = 0,
+    blockedCount: Int = 0,
+    onBlockSlow: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     GlassKitCard(shape = GlassCardShape, modifier = modifier.fillMaxWidth()) {
@@ -126,6 +130,30 @@ internal fun SourceSpeedTestCard(
                     primary = sortBySpeed,
                     enabled = doneCount > 0 || sortBySpeed,
                 )
+            }
+            if (doneCount > 0 && !testing) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = when {
+                            blockedCount > 0 -> tr("已屏蔽 $blockedCount 个低于正常值的书源")
+                            thresholdMs != null -> tr("正常值 ≤ ${thresholdMs} ms · 异常 ${slowCount} 个")
+                            else -> tr("正常值按响应速度中位数计算")
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    )
+                    WenkuPillButton(
+                        text = if (slowCount > 0) tr("一键屏蔽慢源 ($slowCount)") else tr("全部正常"),
+                        onClick = onBlockSlow,
+                        primary = false,
+                        enabled = slowCount > 0,
+                    )
+                }
             }
         }
     }

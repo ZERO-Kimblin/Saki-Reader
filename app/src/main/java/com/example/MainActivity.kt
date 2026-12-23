@@ -1138,55 +1138,6 @@ class MainActivity : ComponentActivity() {
                                                     viewModel.renameFavoriteCategory(old, new)
                                                 },
                                                 onDeleteFavoriteCategory = { viewModel.deleteFavoriteCategory(it) },
-                                                /* Saki Reader：书架云端收藏切换 */
-                                                shelfShowsCloud = shelfShowsCloud,
-                                                onToggleCloud = { shelfShowsCloud = !shelfShowsCloud },
-                                                cloudSlot = {
-                                                    val accounts by cloudViewModel.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
-                                                    val folders by cloudViewModel.folders.collectAsStateWithLifecycle(initialValue = emptyList())
-                                                    val favorites by cloudViewModel.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
-                                                    val source by cloudViewModel.source.collectAsStateWithLifecycle()
-                                                    val selectedFolder by cloudViewModel.selectedFolder.collectAsStateWithLifecycle()
-                                                    val syncing by cloudViewModel.syncing.collectAsStateWithLifecycle()
-                                                    var showLogin by remember { mutableStateOf(false) }
-                                                    val loginBusy by cloudViewModel.busy.collectAsStateWithLifecycle()
-                                                    val loginError by cloudViewModel.loginError.collectAsStateWithLifecycle()
-                                                    com.example.cloudsync.ui.CloudShelfPanel(
-                                                        source = source,
-                                                        account = accounts.firstOrNull { it.source == source.id },
-                                                        folders = folders,
-                                                        favorites = favorites,
-                                                        selectedFolder = selectedFolder,
-                                                        syncing = syncing,
-                                                        onSourceChanged = { cloudViewModel.setSource(it) },
-                                                        onFolderSelected = { cloudViewModel.selectFolder(it) },
-                                                        onLoginClick = { showLogin = true },
-                                                        onSyncClick = { cloudViewModel.syncNow() },
-                                                        onItemClick = { fav ->
-                                                            val localSource = com.example.cloudsync.data.CloudSource
-                                                                .of(fav.source)?.localSourceId ?: fav.source
-                                                            libraryViewModel.openComic(
-                                                                com.example.source.SearchBook(
-                                                                    id = fav.comicId,
-                                                                    sourceId = localSource,
-                                                                    title = fav.title,
-                                                                    author = "",
-                                                                    cover = fav.coverUrl,
-                                                                )
-                                                            )
-                                                            navController.navigate(libraryViewModel.workRoute())
-                                                        },
-                                                    )
-                                                    if (showLogin) {
-                                                        com.example.cloudsync.ui.CloudLoginDialog(
-                                                            source = source,
-                                                            onDismiss = { showLogin = false },
-                                                            onLogin = { u, p -> cloudViewModel.login(u, p) },
-                                                            busy = loginBusy,
-                                                            error = loginError,
-                                                        )
-                                                    }
-                                                },
                                             )
                                             3 -> {
                                                 val readingRecords by viewModel.allReadingRecords.collectAsStateWithLifecycle()
@@ -1309,7 +1260,8 @@ class MainActivity : ComponentActivity() {
                                                 blueLightAlphaVal = blueLightAlpha.value,
                                                 onBlueLightAlphaChange = { viewModel.updateBlueLightAlpha(it) },
 
-                                                onOpenThemePalette = { navController.openPaperPage("theme_palette") },
+                                                onOpenCloudSync = { navController.openPaperPage("cloud_sync") },
+                                onOpenThemePalette = { navController.openPaperPage("theme_palette") },
                                                 orientationLockVal = orientationLock,
                                                 onOrientationLockChange = { viewModel.updateScreenOrientationLock(it) },
                                                 hapticsEnabledVal = hapticsEnabled,
@@ -1410,6 +1362,7 @@ class MainActivity : ComponentActivity() {
                                 blueLightAlphaVal = blueLightAlpha.value,
                                 onBlueLightAlphaChange = { viewModel.updateBlueLightAlpha(it) },
 
+                                onOpenCloudSync = { navController.openPaperPage("cloud_sync") },
                                 onOpenThemePalette = { navController.openPaperPage("theme_palette") },
                                 orientationLockVal = orientationLock,
                                 onOrientationLockChange = { viewModel.updateScreenOrientationLock(it) },
@@ -2286,6 +2239,17 @@ class MainActivity : ComponentActivity() {
                                 onPrimaryChange = { viewModel.updateColorTheme(it, viewModel.colorSecondaryIndex.value) },
                                 onSecondaryChange = { viewModel.updateColorTheme(viewModel.colorPrimaryIndex.value, it) },
                                 onBack = { navController.dismissPaperPage() },
+                            )
+                        }
+
+                        paperComposable("cloud_sync", navController, revealContent = true) {
+                            com.example.cloudsync.ui.CloudSyncScreen(
+                                cloudViewModel = cloudViewModel,
+                                onBack = { navController.dismissPaperPage() },
+                                onOpenFavorite = { book ->
+                                    libraryViewModel.openComic(book)
+                                    navController.replacePaperPage(libraryViewModel.workRoute())
+                                },
                             )
                         }
 
