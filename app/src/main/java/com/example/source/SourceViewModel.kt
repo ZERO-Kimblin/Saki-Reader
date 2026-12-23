@@ -188,6 +188,19 @@ class SourceViewModel(
 
     fun importSourceFromUri(uri: Uri) {
         viewModelScope.launch {
+            // Saki Reader：Cmbok 漫画源（明文 config / CMS1 加密包）优先识别
+            val rawText = runCatching {
+                getApplication<android.app.Application>().contentResolver.openInputStream(uri)?.use { st ->
+                    st.readBytes().toString(Charsets.UTF_8).take(4 * 1024 * 1024)
+                }
+            }.getOrNull()
+            if (rawText != null && com.example.source.impl.CmbokImport.isCmbokPayload(rawText)) {
+                val message = tryImportCmbok(getApplication(), rawText)
+                if (message != null) {
+                    _importStatus.value = SourceNotice(message, failed = message.startsWith("导入失败"))
+                    return@launch
+                }
+            }
             val result = SourceImporter.importBatchFromUri(getApplication(), uri)
             if (result.imported.isEmpty()) {
                 _importStatus.value = SourceNotice("导入失败: ${result.skipped.firstOrNull()?.second ?: "未找到可导入的书源"}", failed = true)
@@ -202,6 +215,11 @@ class SourceViewModel(
 
     fun importSourceFromJsonString(jsonStr: String) {
         viewModelScope.launch {
+            val cmbokMessage = tryImportCmbok(getApplication(), jsonStr)
+            if (cmbokMessage != null) {
+                _importStatus.value = SourceNotice(cmbokMessage, failed = cmbokMessage.startsWith("导入失败"))
+                return@launch
+            }
             val result = SourceImporter.importBatchFromJsonString(jsonStr)
             if (result.imported.isEmpty()) {
                 _importStatus.value = SourceNotice("导入失败: ${result.skipped.firstOrNull()?.second ?: "未找到可导入的书源"}", failed = true)
@@ -270,6 +288,21 @@ class SourceViewModel(
             "$base，跳过 ${result.skippedCount} 个（${result.skipped.first().second}）"
         } else base
         return SourceNotice(notice, failed = false)
+    }
+
+
+    /** Saki Reader：尝试按 Cmbok 漫画源格式导入（明文 config 源 / 可读出的 sources）；返回非空文案表示已处理。 */
+    private suspend fun tryImportCmbok(context: android.content.Context, text: String): String? {
+        if (!com.example.source.impl.CmbokImport.isCmbokPayload(text)) return null
+        val (sources, skipped) = com.example.source.impl.CmbokImport.importText(context, text)
+        if (sources.isEmpty()) {
+            return "导入失败: ${skipped.firstOrNull() ?: tr("无法解析 Cmbok 配置")}"
+        }
+        sources.forEach { source ->
+            sourceManager.registerSource(source, defaultEnabled = true)
+        }
+        val base = "成功导入 ${sources.size} 个 Cmbok 漫画源"
+        return if (skipped.isNotEmpty()) "$base，跳过 ${skipped.size} 个（${skipped.first()}）" else base
     }
 
     private fun buildImportStatus(result: SourceImporter.BatchImportResult): String {

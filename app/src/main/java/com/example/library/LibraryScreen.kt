@@ -26,6 +26,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -350,6 +359,9 @@ fun LibraryScreen(
         }
     }
     var showSourceSheet by remember { mutableStateOf(false) }
+    // Saki 4：参考图 2 的书库页 —— 顶部大标题 + 胶囊搜索框纳入同一行；
+    // 下方分区胶囊「全部 / 小说 / 漫画 / 本地」；结果区保持 3 列封面网格。
+    // 书源选择浮层默认在进入页面时以胶囊形式展示在一级筛选行，需要更多源时再弹出浮层。
     val focusManager = LocalFocusManager.current
 
     // 页面滚动时同步收起搜索历史面板
@@ -448,29 +460,71 @@ fun LibraryScreen(
     // 完全收起后零垂直占用；回顶或搜索失焦后按同一路径平滑恢复。
     // 折叠补间与「读取滚动状态」都下沉到 LibraryCollapsingHeader 内部，
     // 这样动画的每一帧只重组头部，不再牵动整个页面。
-    CollapsingTabScreenHeader(
-        fractionSource = headerFractionSource,
-        imeProgressSource = searchIme,
-        modifier = Modifier.statusBarsPadding(),
-        title = com.example.i18n.AppLocale.t("书库"), maxWidth = 1200.dp, keepVisible = onBack != null,
-        subtitle = "LIBRARY & SEARCH",
-        titleColor = glassTitleColor(),
-        leading = {
-            onBack?.let { back ->
-                PullOutIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = com.example.i18n.AppLocale.t("返回上一层"),
-                    onClick = back,
-                    glyphSize = 22.dp
-                )
-            }
-        },
-                trailing = {
-                    if (!librarySplit) DownloadCenterEntry(viewModel, onOpenDownloads)
-                }
+    // ═══ Saki 书库紧凑顶栏：标题 + 搜索胶囊 + 下载/清单，全部合并到最上面一行（参考图 2）═══
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        onBack?.let { back ->
+            com.example.ui.components.CompactCircleButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = com.example.i18n.AppLocale.t("返回上一层"),
+                onClick = back,
             )
-            
-            val toolsScroll = rememberScrollState()
+        }
+        com.example.ui.components.CompactTopTitle(
+            title = com.example.i18n.AppLocale.t("书库"),
+            subtitle = "LIBRARY",
+        )
+        com.example.ui.components.CompactSearchPill(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            hint = tr("搜索图书"),
+            modifier = Modifier.weight(1f),
+            onSubmit = { submitSearch(searchQuery) },
+            onFocusChange = { focused ->
+                searchFieldFocused = focused
+            },
+        ) { }
+        com.example.ui.components.CompactCircleButton(
+            icon = Icons.Outlined.Upload,
+            contentDescription = tr("导入本地书籍"),
+            onClick = onImportLocalBook,
+        )
+        if (!librarySplit) DownloadCenterEntry(viewModel, onOpenDownloads)
+    }
+    // 分区胶囊行：全部 / 小说 / 漫画 + 书源选择（参考图 2 的「推荐 / 全部 / EPUB / PDF…」行）
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LibraryTopTabChip(if (aggregateMode) (if (aggregateKind == "novel") tr("聚合小说") else tr("聚合漫画")) else (currentSource?.name ?: tr("书源")), true) {
+            showSourceSheet = true
+        }
+        LibraryTopTabChip(tr("聚合漫画"), aggregateMode && aggregateKind == "comic") {
+            viewModel.pickLibrarySearchAggregate("comic")
+            resetSearchPosition()
+        }
+        LibraryTopTabChip(tr("聚合小说"), aggregateMode && aggregateKind == "novel") {
+            viewModel.pickLibrarySearchAggregate("novel")
+            resetSearchPosition()
+        }
+        visibleSources.filter { it.isComicSource }.take(24).forEach { src ->
+            LibraryTopTabChip(src.name, !aggregateMode && currentSource?.id == src.id) {
+                viewModel.selectSource(src.id, rememberForLibrary = true)
+                resetSearchPosition()
+            }
+        }
+        visibleSources.filter { it.isNovelSource }.take(24).forEach { src ->
+            LibraryTopTabChip(src.name, !aggregateMode && currentSource?.id == src.id) {
+                viewModel.selectSource(src.id, rememberForLibrary = true)
+                resetSearchPosition()
+            }
+        }
+    }
+                val toolsScroll = rememberScrollState()
             com.example.ui.adaptive.AdaptiveWorkspace(
                 // The window already excludes the rail; use net content width.
                 splitAt = if (com.example.ui.adaptive.rememberWindowPosture().isCompactHeight) 2000.dp else 840.dp,
@@ -490,82 +544,7 @@ fun LibraryScreen(
                             "01", "SEARCH / SOURCES", tr("搜索与书源"),
                             modifier = Modifier.padding(horizontal = DesignTokens.SpacePage, vertical = 6.dp),
                         )
-                // 一体化搜索组件：书源入口整合进搜索框左侧（任务书「删除独立书源区域+搜索框重新设计」）
-                Column(modifier = Modifier.padding(horizontal = if (split) 6.dp else DesignTokens.SpacePage)) {
-                    UnifiedSearchField(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = { submitSearch(searchQuery) },
-                        onFocusChanged = { searchFieldFocused = it },
-                        onSourceClick = {
-                            focusManager.clearFocus()
-                            showSourceSheet = true
-                        },
-                        sourceSheetOpen = showSourceSheet,
-                        sourceLabel = when {
-                            searchSelectionPending -> tr("正在恢复书源")
-                            aggregateMode -> if (aggregateKind == "novel") tr("全部小说") else tr("全部漫画")
-                            else -> currentSource?.name ?: tr("书源")
-                        },
-                        searchFocused = searchFieldFocused, split = split,
-                        splitActions = { DownloadCenterEntry(viewModel, onOpenDownloads) },
-                        searching = searchSelectionPending || isSearching || nativeSearching || aggResults?.running == true ||
-                            (uiState as? LibraryUiState.SearchResults)?.loading == true,
-                        modifier = Modifier.fillMaxWidth().wenkuPagePart(1)
-                    )
-
-                    if (pixivMode && localPixivMutes != null) {
-                        val suggestions = if (searchFieldFocused) remember(searchQuery, pixivVisibleResults) {
-                            loadedPixivTagSuggestions(searchQuery, pixivVisibleResults)
-                        } else emptyList()
-                        PixivSearchFilterBar(
-                            filters = pixivFilters,
-                            onFiltersChange = { filters ->
-                                pixivFilters = filters
-                                staggeredGridState.requestScrollToItem(0)
-                            },
-                            mutes = pixivMutes, muteStore = localPixivMutes,
-                            suggestions = suggestions,
-                            onSuggestion = { tag ->
-                                focusManager.clearFocus()
-                                searchQuery = "#" + tag
-                                performSearch(searchQuery)
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        )
-                    }
-
-                    if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        GlassCard(
-                            shape = RoundedCornerShape(12.dp),
-                            tint = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = errorMessage ?: "",
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (currentSource?.capabilities?.downloadRequiresLogin == true && !isCurrentSourceLoggedIn) {
-                                    PullOutTextButton(onClick = onOpenSourceManagement) {
-                                        Text(com.example.i18n.AppLocale.t("去管理/登录"))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                
-        LibraryDownloadBanner(viewModel, onOpenDownloads)
-
+                // 搜索框已上移到顶栏；这里仅保留搜索历史与结果区（由结果区自身承载）。
                 // 仅在空查询聚焦时展开历史，窗帘运动时使用轻量玻璃。
                 val historyPanelVisible =
                     searchFieldFocused && searchQuery.isBlank() && searchHistory.isNotEmpty()
@@ -1025,4 +1004,27 @@ LibraryLoginDialog(
         }
     }
 }
+}
+
+@Composable
+private fun LibraryTopTabChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) colors.onSurface else colors.surface.copy(alpha = 0.85f))
+            .border(0.5.dp, if (selected) Color.Transparent else colors.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.surface else colors.onSurface.copy(alpha = 0.72f),
+            maxLines = 1,
+        )
+    }
 }

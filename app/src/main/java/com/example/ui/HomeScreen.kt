@@ -1369,6 +1369,49 @@ fun HomeScreen(
                             outgoingAllSelected = allSelected
                         }
                     }
+                    val refPosture = rememberWindowPosture()
+                    val useRefShelf = !search.mounted && !search.expanded &&
+                        refPosture != WindowPosture.TABLET_PORTRAIT && refPosture != WindowPosture.TABLET_LANDSCAPE
+                    if (useRefShelf) {
+                        // ═══ Saki 4 / 参考图 3：新版书架页（大标题 + 漫画/小说切换胶囊 + 状态筛选 + 3 列封面网格）═══
+                        Box(Modifier.fillMaxSize()) {
+                            com.example.ui.shelf.RefShelfScreen(
+                                books = remember(books, shelfKind, privacyModeEnabled, categories, inaccessibleCategories, unlockedCategoryIds) {
+                                    books.filter { book ->
+                                        if (!privacyModeEnabled) true else {
+                                            val policy = ShelfMembershipAccess(categories)
+                                            !book.inaccessible(inaccessibleCategories) && policy.allows(book, unlockedCategoryIds)
+                                        }
+                                    }.filter { it.isComic == (shelfKind == "comic") }
+                                },
+                                favoriteItems = remember(favoriteItems, shelfKind) {
+                                    if (shelfKind == "comic") favoriteItems else emptyList()
+                                },
+                                initialKind = shelfKind,
+                                onKindChange = { kind -> shelfKind = kind },
+                                onOpenBook = { book -> openShelfCard(book) },
+                                onOpenFavorite = { item -> openFavoriteCard(item, false) },
+                                onOpenSearch = {
+                                    search.requestKeyboard = true
+                                    search.open()
+                                },
+                                onImport = { onImportClick(selectedCategory) },
+                                onManage = { manager = CategoryBoard.SHELF },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            com.example.ui.shelf.ShelfSearchPlane(
+                                state = search,
+                                books = shelfCards,
+                                downloadedComics = downloadedComics,
+                                favorites = kindFavorites,
+                                inaccessibleCategories = inaccessibleCategories,
+                                favoritesLocked = favoritesLocked,
+                                onBookClick = { book -> dismissSearchKeyboard(); openShelfCard(book) },
+                                onFavoriteClick = { item -> dismissSearchKeyboard(); openFavoriteCard(item, false) },
+                                modifier = Modifier.fillMaxSize()
+                            ) { Box(Modifier.fillMaxSize()) }
+                        }
+                    } else {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -2653,8 +2696,10 @@ fun HomeScreen(
                             )
                         }
                     }
+                    }
+                    }
         }
-        }
+
 
         val lifted = shelfSelection.dragging.firstOrNull() ?: shelfSelection.flyingHome.firstOrNull()
         if (!search.mounted && !selectedCategoryLocked)

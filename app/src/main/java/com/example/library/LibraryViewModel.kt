@@ -342,6 +342,10 @@ class LibraryViewModel private constructor(
                 com.example.source.js.ImportedComicSources.load(application).forEach { source ->
                     if (sourceManager.getSource(source.id) == null) sourceManager.registerSource(source)
                 }
+                // Saki Reader：用户导入的 Cmbok 漫画源（明文 config 源）启动时自动恢复
+                com.example.source.impl.CmbokImport.load(application).forEach { source ->
+                    if (sourceManager.getSource(source.id) == null) sourceManager.registerSource(source)
+                }
                 // Preserve existing locally installed Venera sources without blocking startup
                 // on their independent legacy network channel. That channel still has its own
                 // explicit user action on the management screen.

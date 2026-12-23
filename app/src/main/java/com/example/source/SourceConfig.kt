@@ -69,6 +69,24 @@ data class HtmlContentRule(
 /** A source-declared list: the search keyword is never used to fake a discovery feed. */
 data class HtmlExploreRule(val label: String, val rule: HtmlSearchRule, val kind: String? = null)
 
+/**
+ * Legado（开源阅读 / AzukiReader）原始规则。导入时完整保留，由 [com.example.source.parser.LegadoAnalyzer]
+ * 按 AzukiReader 的 AnalyzeRule / AnalyzeByJSoup / AnalyzeUrl 语义求值，
+ * 不再把复杂规则硬压成本项目的简化 CSS 选择器。
+ */
+data class LegadoRules(
+    val searchUrl: String = "",
+    val header: String = "",
+    val ruleSearch: String = "",
+    val ruleBookInfo: String = "",
+    val ruleToc: String = "",
+    val ruleContent: String = "",
+    val ruleExplore: String = "",
+    val exploreUrl: String = "",
+    val jsLib: String = "",
+    val sourceType: Int = 0,
+)
+
 data class SourceConfig(
     val id: String,
     val name: String,
@@ -87,5 +105,7 @@ data class SourceConfig(
     val explore: List<HtmlExploreRule> = emptyList(),
     val type: String? = null,
     /** Legado 书源的 jsLib 公共脚本（如 HB 工具库），求值 @js: 规则前注入。 */
-    val jsLib: String = ""
+    val jsLib: String = "",
+    /** 非空表示这是 Legado 书源，搜索 / 目录 / 正文 / 详情走 [LegadoRules] 完整规则引擎。 */
+    val legado: LegadoRules? = null
 )

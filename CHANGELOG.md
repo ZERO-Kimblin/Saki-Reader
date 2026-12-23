@@ -1,5 +1,15 @@
 # 更新记录
 
+## 1.4.9（Saki Reader · Liquid Glass 3.1）
+
+- **Legado 书源引擎重写（移植 AzukiReader 规则语义）**：新增 `LegadoAnalyzer` / `LegadoEngine`，Legado 书源不再压成简化 CSS，而是按 AzukiReader 的 AnalyzeRule / AnalyzeByJSoup / AnalyzeByJSonPath / AnalyzeUrl 语义完整求值：默认规则段（class/tag/id/text/children、索引 0/-1/!0/[0,1]/[1:5]）、`@css:`、`@xpath:`（含 /text()、/@href、/@src 后缀）、JSONPath（`$.a.b[*].c` 与 `$..name` 递归下降）、`&&` / `||` / `%%` 连接符、`##` 正则替换、`@js:` 与 `<js>`（QuickJS 沙箱），以及 URL 模板（`{{key}}` / `{{page}}` / base64 / encodeURI / 算术、`,{"method":"POST","body":...}` 选项）。`JsonBookSource` 的搜索/发现/详情/目录/正文/图片全部走新引擎；导入器不再把含 JS 模板 URL 的 Legado 源误判为不可导入，并保留 `ruleExplore` 原始规则。
+- **详情页「收藏」直接收藏到在线书架**：新增星形「收藏 / 已收藏」按钮（`onToggleFavorite`），点击即把作品加入书架（「我喜欢的」），不产生下载；「下载」独立按钮放在头部操作条，底栏原爱心位移除。
+- **参考图 UI 重做（圆角收紧、功能上移到顶栏）**：新增 `CompactTopBar`（`CompactTopTitle` / `CompactSearchPill` / `CompactCircleButton`，卡片圆角 8–22dp）；发现页与书库页顶部改为「大标题 + 搜索胶囊 + 圆形工具按钮」单行结构；发现页分区胶囊（漫画 / 小说）+ 来源/分类胶囊（全部 / 题材…）+ 三列 4dp 圆角封面网格（封面 + 两行书名，超出省略）；书库页新增分区/书源胶囊行，结果区保持三列；移除发现页「N 个书源暂时连接不上」等错误提示卡与「这个书源暂时没有数据」等失败文案。
+- **书架重做（参考图 3）**：新增 `RefShelfScreen`：顶部大标题「书架」+ 漫画/小说切换胶囊（调色盘/书签图标）+ 搜索/排序；筛选行含管理、排序与「正在读 / 想读 / 已读完」状态胶囊；主体 3 列圆角封面网格（下方两行书名，超出省略）；空态为调色盘图标 +「还没有漫画 / 还没有小说」+「去详情页加入书架吧」；在线收藏（我喜欢的）与本地书架按漫画/小说分开展示。
+- **底部 Dock 按参考图调整**：漫画 / 小说 / 书架 / 收藏 / 我的，分别对应漫画发现、小说发现、书架、收藏与设置。
+- **Cmbok 漫画源支持**：新增 `CmbokComicSource` + `CmbokImport`，支持导入 `{"version":1,"sources":[{"type":"config",...}]}` 明文 cmbok 配置源（搜索、分类浏览、详情、章节、图片、Referer/防盗链、`img_attr`、`chapter_url_pattern`、`url_rewrites`、POST 搜索），启动自动恢复；`CMS1` 加密包（base-encrypt.json 为 `CMS1`+版本+AES 密文）因密钥在 Cmbok 客户端内部派生，目前无法离线解密，导入时会给出明确提示。
+- 新增 `LegadoAnalyzerTest`（8 个用例：默认规则段与索引、@css 与属性、||/&&、JSONPath、XPath、正则替换、URL 模板与 POST、正文段落）。
+
 ## 1.4.8（Saki Reader · Liquid Glass 3.1）
 
 - **新增屏蔽标签 / 屏蔽关键词**：`DiscoverStore` 新增 `blocked_tags` / `blocked_keywords` 持久化与增删接口，新增 `DiscoverBlocking` 统一规则（标签忽略大小写/首尾空白，关键词同时匹配标题与作者）；发现页作品流按「屏蔽作品 + 屏蔽标签 + 屏蔽关键词」过滤；「发现设置 → 屏蔽管理」可分别添加/解除屏蔽作品、标签与关键词，并支持全部解除。

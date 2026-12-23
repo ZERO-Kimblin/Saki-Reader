@@ -392,9 +392,6 @@ object SourceImporter {
             return ConvertedSource(null, rawJson, name, "缺少 bookSourceUrl")
         }
         val searchUrlRaw = obj.optString("searchUrl", "").trim()
-        if (searchUrlRaw.isBlank()) {
-            return ConvertedSource(null, rawJson, name, "缺少 searchUrl")
-        }
         // Legado 允许 searchUrl 用换行分隔多条搜索线路，取第一条可转换的即可。
         val searchUrlLines = searchUrlRaw.lines().map { it.trim() }.filter { it.isNotBlank() }
 
@@ -441,11 +438,32 @@ object SourceImporter {
             return ConvertedSource(null, rawJson, name, "正文依赖媒体嗅探（sourceRegex），暂不支持")
         }
 
+        // AzukiReader 语义的 URL 模板引擎：支持 {{key}} / {{page}} / base64 / 算术 / POST 选项；
+        // 仅在所有线路都无法求值时才拒绝（老版本这里只认 {keyword}，大量社区源被误判为不可导入）。
         val converted = searchUrlLines.firstNotNullOfOrNull { convertLegadoUrl(it) }
-            ?: return ConvertedSource(null, rawJson, name, "搜索 URL 含无法转换的 JS 表达式")
+            ?: searchUrlLines.firstNotNullOfOrNull { line ->
+                com.example.source.parser.LegadoAnalyzer.buildRequest(line, baseUrl, "", 1)
+                    ?.let { LegadoUrl(it.url, it.charset) }
+            }
+            ?: if (searchUrlRaw.isBlank()) LegadoUrl(baseUrl, null)
+            else return ConvertedSource(null, rawJson, name, "搜索 URL 含无法转换的 JS 表达式")
 
         val headers = parseHeaderString(obj.optString("header", ""))
         val charset = converted.charset?.ifBlank { null }
+        val ruleBookInfoForLegado = parseRuleObject(obj, "ruleBookInfo") ?: JSONObject()
+        val ruleExploreForLegado = parseRuleObject(obj, "ruleExplore") ?: JSONObject()
+        val legadoRules = com.example.source.LegadoRules(
+            searchUrl = searchUrlRaw,
+            header = obj.optString("header", "").trim(),
+            ruleSearch = ruleSearch.toString(),
+            ruleBookInfo = ruleBookInfoForLegado.toString(),
+            ruleToc = ruleToc.toString(),
+            ruleContent = ruleContent.toString(),
+            ruleExplore = ruleExploreForLegado.toString(),
+            exploreUrl = obj.optString("exploreUrl", "").trim(),
+            jsLib = obj.optString("jsLib", "").trim(),
+            sourceType = sourceType,
+        )
         val id = "legado_" + baseUrl
             .replace("https://", "").replace("http://", "")
             .trimEnd('/')
@@ -503,7 +521,8 @@ object SourceImporter {
             isCustom = true,
             // 显式声明类型：Legado 0=文字、2=图片/漫画；避免正文 JS 里出现的 <img> 字样把文本源误判成漫画源。
             type = if (sourceType == 2) "comic" else "novel",
-            jsLib = obj.optString("jsLib", "").trim()
+            jsLib = obj.optString("jsLib", "").trim(),
+            legado = legadoRules
         )
         return ConvertedSource(JsonBookSource(config), rawJson, name)
     }
@@ -530,7 +549,10 @@ object SourceImporter {
         val raw = obj.optString("exploreUrl").trim()
         if (raw.isBlank() || raw.contains("@js") || raw.contains("<js>") || raw.contains("{{java.")) return emptyList()
         val rules = parseRuleObject(obj, "ruleExplore") ?: return emptyList()
-        val list = rules.optString("bookList").takeIf { it.isNotBlank() } ?: return emptyList()
+        val searchRules = parseRuleObject(obj, "ruleSearch")
+        val list = rules.optString("bookList").takeIf { it.isNotBlank() }
+            ?: searchRules?.optString("bookList")?.takeIf { it.isNotBlank() } ?: return emptyList()
+        fun fieldOf(name: String): String = rules.optString(name).ifBlank { searchRules?.optString(name).orEmpty() }
         val pairs = if (raw.startsWith("[")) runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { it.optString("title") to it.optString("url") } }
@@ -540,7 +562,10 @@ object SourceImporter {
             else line.indexOf('@').takeIf { it > 0 }?.let { line.substring(0, it).trim() to line.substring(it + 1).trim() }
         }
         return pairs.mapNotNull { (title, value) ->
-            val converted = convertLegadoUrl(value) ?: return@mapNotNull null
+            val converted = convertLegadoUrl(value)
+                ?: com.example.source.parser.LegadoAnalyzer.buildRequest(value, baseUrlOf(obj), "", 1)
+                    ?.let { LegadoUrl(it.url, it.charset) }
+                ?: return@mapNotNull null
             if (title.isBlank() || converted.url.contains("{keyword}")) return@mapNotNull null
             val kind = when {
                 Regex("最新|更新").containsMatchIn(title) -> "updates"
@@ -548,11 +573,13 @@ object SourceImporter {
                 else -> null
             }
             HtmlExploreRule(title, fallback.copy(url = converted.url, method = converted.method, body = converted.body,
-                listSelector = list, titleSelector = rules.optString("name"), authorSelector = rules.optString("author"),
-                coverSelector = rules.optString("coverUrl"), detailUrlSelector = rules.optString("bookUrl"),
-                introSelector = rules.optString("intro")), kind)
+                listSelector = list, titleSelector = fieldOf("name"), authorSelector = fieldOf("author"),
+                coverSelector = fieldOf("coverUrl"), detailUrlSelector = fieldOf("bookUrl"),
+                introSelector = fieldOf("intro")), kind)
         }
     }
+
+    private fun baseUrlOf(obj: JSONObject): String = obj.optString("bookSourceUrl", "").trim()
 
     private fun parseRuleObject(obj: JSONObject, key: String): JSONObject? {
         val direct = obj.optJSONObject(key)

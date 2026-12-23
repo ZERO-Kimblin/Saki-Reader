@@ -63,6 +63,9 @@ class JsonBookSource(
             chain.proceed(request)
         }.build()
 
+    /** Legado 书源：保留原始规则，走 AzukiReader 语义的完整规则引擎。 */
+    private val legado: LegadoEngine? = config.legado?.let { LegadoEngine(config, requestClient, DEFAULT_UA) }
+
     companion object {
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.128 Mobile Safari/537.36"
@@ -124,7 +127,10 @@ class JsonBookSource(
         val paged = feed.rule.url.contains("{page}") || feed.rule.body?.contains("{page}") == true
         if (query.page > 1 && !paged) return@withContext SourceResult.Success(com.example.discover.DiscoverPage())
         try {
-            when (val result = searchHtml("", feed.rule, query.page)) {
+            val result = if (legado != null) {
+                legado.explore(feed.rule.url.replace("{page}", query.page.toString()), query.page, feed.rule)
+            } else searchHtml("", feed.rule, query.page)
+            when (result) {
                 is SourceResult.Error -> result
                 is SourceResult.Success -> SourceResult.Success(com.example.discover.DiscoverPage(result.data.mapIndexed { i, b ->
                     com.example.discover.DiscoverEntry(b, nativeOrder = query.offset + i, native = true, origin = feed.label,
@@ -139,6 +145,13 @@ class JsonBookSource(
         return withContext(Dispatchers.IO) {
             try {
                 if(searchItemCache.size>1000) { searchItemCache.clear(); searchRawCache.clear() }
+                if (legado != null) {
+                    val result = legado.search(keyword, 1)
+                    if (result is SourceResult.Success) {
+                        result.data.forEach { searchItemCache[it.id] = it }
+                    }
+                    return@withContext result
+                }
                 if (config.htmlSearch != null) {
                     return@withContext searchHtml(keyword)
                 }
@@ -195,6 +208,7 @@ class JsonBookSource(
     }
 
     override suspend fun getChapters(bookId: String): SourceResult<List<ComicChapter>> {
+        legado?.let { return it.chapters(bookId) }
         val rule = config.htmlChapters
         if (rule == null) {
             return SourceResult.Error(SourceException.ParseError(tr("该书源未配置漫画目录规则")))
@@ -257,6 +271,7 @@ class JsonBookSource(
     }
 
     override suspend fun getChapterImages(chapterId: String): SourceResult<List<String>> {
+        legado?.let { return it.chapterImages(chapterId) }
         val rule = config.htmlContent
         if (rule == null) {
             return SourceResult.Error(SourceException.ParseError(tr("该书源未配置漫画图片规则")))
@@ -304,6 +319,7 @@ class JsonBookSource(
 
     /** 章节式文本源：抓取章节页并按 Legado 正文规则提取纯文本（段落 \n\n 分隔）。 */
     override suspend fun getChapterText(chapterId: String): SourceResult<String> {
+        legado?.let { return it.chapterText(chapterId) }
         val rule = config.htmlContent
             ?: return SourceResult.Error(SourceException.ParseError(tr("该书源未配置正文规则")))
         return withContext(Dispatchers.IO) {
@@ -671,6 +687,21 @@ class JsonBookSource(
     }
 
     override suspend fun getDetail(bookId: String): SourceResult<SearchBook> {
+        if (legado != null) return withContext(Dispatchers.IO) {
+            val cached = searchItemCache[bookId]
+            val result = legado.detail(bookId)
+            if (result is SourceResult.Success) {
+                val detail = result.data
+                val merged = detail.copy(
+                    title = detail.title.ifBlank { cached?.title.orEmpty() }.ifBlank { bookId },
+                    author = detail.author.ifBlank { cached?.author.orEmpty() },
+                    cover = detail.cover ?: cached?.cover,
+                    description = detail.description ?: cached?.description,
+                    novelInfo = detail.novelInfo ?: cached?.novelInfo,
+                )
+                SourceResult.Success(merged)
+            } else if (cached != null) SourceResult.Success(cached) else result
+        }
         return withContext(Dispatchers.IO) {
             val detailRule = config.detail
             if (detailRule == null) {

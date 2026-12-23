@@ -42,12 +42,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -388,6 +390,9 @@ fun ComicChaptersScreen(
         }
     }
 
+    val downloadTargets = ordered.filter { !it.chapter.external || it.chapter.externalUrl != null }
+        .ifEmpty { ordered }.map { it.chapter }
+
     @Composable fun readingActions() {
         val cont = continueTargetChapter()
         val siteChapter = cont?.first?.takeIf { it.external && it.externalUrl != null && onOpenExternalChapter != null }
@@ -399,26 +404,6 @@ fun ComicChaptersScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 左下角：下载书籍或漫画（收藏入口在顶部操作条「收藏」）
-            val downloadTargets = ordered.filter { !it.chapter.external || it.chapter.externalUrl != null }
-                .ifEmpty { ordered }.map { it.chapter }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MintPrimary.copy(alpha = 0.12f))
-                    .clickable(enabled = downloadTargets.isNotEmpty()) { onDownloadAll(downloadTargets) }
-                    .semantics { contentDescription = com.example.i18n.AppLocale.t("下载书籍或漫画") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Download,
-                    contentDescription = tr("下载书籍或漫画"),
-                    tint = MintPrimary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Spacer(Modifier.width(4.dp))
             WenkuPillButton(
                 text = buildString {
                     append(when { siteChapter != null -> tr("在源站阅读"); progress == null -> tr("开始阅读"); else -> tr("继续阅读") })
@@ -695,7 +680,9 @@ fun ComicChaptersScreen(
                     Column(Modifier.width(pane.coerceAtLeast(0.dp)).fillMaxHeight().testTag("chapter_master")) {
                         Column(Modifier.weight(1f).verticalScroll(summaryScroll).padding(16.dp)) {
                             ComicHeroHeader(book, textMode, onSearchText, onOpenCover, art, sidePane = true,
-                                onFavoriteToCloud = onFavoriteToCloud, onAddToLocalShelf = onAddToLocalShelf)
+                                onFavoriteToCloud = onFavoriteToCloud, favorite = favorite, favoriteEnabled = favoriteEnabled,
+                                onToggleFavorite = onToggleFavorite?.let { { it(!favorite) } },
+                                onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } })
                         }
                         if (!selectionMode) readingActions()
                     }
@@ -738,7 +725,9 @@ fun ComicChaptersScreen(
                             onTextClick = onSearchText,
                             onOpenCover = onOpenCover, art = art,
                             onFavoriteToCloud = onFavoriteToCloud,
-                            onAddToLocalShelf = onAddToLocalShelf,
+                            favorite = favorite, favoriteEnabled = favoriteEnabled,
+                            onToggleFavorite = onToggleFavorite?.let { { it(!favorite) } },
+                            onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } },
                         )
                     }
                     if (loadingDirectory || error != null && chapters.isEmpty()) {
@@ -1435,13 +1424,21 @@ private fun SakiHeroActionButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
 ) {
+    val tint = if (selected) Color.White else MintPrimary
+    val bg = when {
+        selected -> MintPrimary
+        else -> MintPrimary.copy(alpha = 0.12f)
+    }
     Row(
         modifier = modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(MintPrimary.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.5f)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -1449,13 +1446,13 @@ private fun SakiHeroActionButton(
         Icon(
             icon,
             contentDescription = label,
-            tint = MintPrimary,
+            tint = tint,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = label,
-            color = MintPrimary,
+            color = tint,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1473,7 +1470,10 @@ private fun ComicHeroHeader(
     art: CoverArtwork,
     sidePane: Boolean = false,
     onFavoriteToCloud: (() -> Unit)? = null,
-    onAddToLocalShelf: (() -> Unit)? = null,
+    favorite: Boolean = false,
+    favoriteEnabled: Boolean = true,
+    onToggleFavorite: (() -> Unit)? = null,
+    onDownloadAll: (() -> Unit)? = null,
 ) {
     if (book == null) return
     var descriptionExpanded by rememberSaveable(book.sourceId, book.id) { mutableStateOf(false) }
@@ -1592,22 +1592,30 @@ private fun ComicHeroHeader(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        // Saki Reader：tag 栏下方，左右各一个 —— 左：加入本地书架，右：收藏云端
-        if (onAddToLocalShelf != null || onFavoriteToCloud != null) {
+        // Saki Reader：tag 栏下方 —— 收藏（直接收藏到在线书架，不下载）/ 下载 / 收藏云端
+        if (onToggleFavorite != null || onDownloadAll != null || onFavoriteToCloud != null) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (onAddToLocalShelf != null) {
+                if (onToggleFavorite != null) {
                     SakiHeroActionButton(
-                        icon = Icons.Filled.Star,
-                        label = tr("收藏"),
-                        onClick = onAddToLocalShelf,
-                        modifier = Modifier.weight(1f),
+                        icon = if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        label = if (favorite) tr("已收藏") else tr("收藏"),
+                        selected = favorite,
+                        enabled = favoriteEnabled,
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.weight(1f).testTag("detail_favorite"),
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
+                }
+                if (onDownloadAll != null) {
+                    SakiHeroActionButton(
+                        icon = Icons.Filled.Download,
+                        label = tr("下载"),
+                        onClick = onDownloadAll,
+                        modifier = Modifier.weight(1f).testTag("detail_download"),
+                    )
                 }
                 if (onFavoriteToCloud != null) {
                     SakiHeroActionButton(
@@ -1616,8 +1624,6 @@ private fun ComicHeroHeader(
                         onClick = onFavoriteToCloud,
                         modifier = Modifier.weight(1f),
                     )
-                } else {
-                    Spacer(Modifier.weight(1f))
                 }
             }
         }

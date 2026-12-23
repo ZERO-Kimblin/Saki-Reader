@@ -13,6 +13,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -51,7 +58,7 @@ import com.example.ui.wenku.WenkuTextButton
 import com.example.ui.wenku.rememberWenkuAccessibility
 import com.example.ui.wenku.wenkuReveal
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SourcePickerSheet(
     aggregateMode: Boolean,
@@ -68,87 +75,138 @@ internal fun SourcePickerSheet(
     onManageSources: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    // Saki 4：参考图 4 的书源选择浮层 —— 顶部圆角搜索框 + 流式胶囊网格（聚搜 / 书源…）。
+    val close = LocalOverlayClose.current
+    val current = if (aggregateMode) "aggregate:$aggregateKind" else currentSource?.id?.let { "source:$it" }
+    var picked by remember(current) { mutableStateOf(current) }
+    var query by remember { mutableStateOf("") }
+    fun pick(key: String, commit: () -> Unit) {
+        picked = key
+        close { commit() }
+    }
+    val colors = MaterialTheme.colorScheme
     PullOutBottomSheet(onDismissRequest = onDismiss) {
-        val close = LocalOverlayClose.current
-        // Show the new selection during the closing motion. The actual source change
-        // still belongs to the sheet's single completion callback, not a second timer.
-        val current = if (aggregateMode) "aggregate:$aggregateKind" else currentSource?.id?.let { "source:$it" }
-        var picked by remember(current) { mutableStateOf(current) }
-        fun pick(key: String, commit: () -> Unit) {
-            picked = key
-            close { commit() }
-        }
-        WenkuLoadedContentSequence(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().wenkuReveal(0).padding(start = 20.dp, end = 8.dp, top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tr("选择书源"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    WenkuTextButton(
-                        text = tr("管理书源"),
-                        onClick = paperOpen(onManageSources),
-                        wenkuSymbol = WenkuSymbol.Settings,
-                        compact = true
+        val sheetShape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .clip(sheetShape)
+                .background(colors.surface)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("library_source_options"),
+        ) {
+            // 搜索框
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Outlined.Search, tr("搜索源"), tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(color = colors.onSurface, fontSize = 14.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) Text(tr("搜索源"), color = colors.onSurface.copy(alpha = 0.45f), fontSize = 14.sp)
+                            inner()
+                        }
+                    },
+                )
+                if (query.isNotEmpty()) {
+                    Icon(
+                        Icons.Default.Close, tr("清空"),
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { query = "" },
                     )
-                    PullOutIconButton(
-                        icon = Icons.Default.Close,
-                        contentDescription = tr("关闭书源选择"),
-                        onClick = { close {} }
-                    )
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                        .paperOverscroll().testTag("library_source_options"),
-                    contentPadding = PaddingValues(bottom = 24.dp)
-                ) {
-                    item(key = "aggregate_heading") { SourceSectionLabel(tr("聚合搜索"), 1) }
-                    item(key = "aggregate:comic") {
-                        LibrarySourceOption(
-                            tr("聚合漫画（全部）"), tr("同时搜索所有已启用的漫画源"),
-                            picked == "aggregate:comic", 1, symbol = WenkuSymbol.Image,
-                        ) { pick("aggregate:comic") { onSelectAggregate("comic") } }
-                    }
-                    item(key = "aggregate:novel") {
-                        LibrarySourceOption(
-                            tr("聚合小说（全部）"), tr("同时搜索所有已启用的小说源（网文/电子书）"),
-                            picked == "aggregate:novel", 2, symbol = WenkuSymbol.Book,
-                        ) { pick("aggregate:novel") { onSelectAggregate("novel") } }
-                    }
-                    item(key = "keyword_options") {
-                        Column(Modifier.wenkuReveal(3)) {
-                            SourceSheetDivider()
-                            KeywordSearchOptions(
-                                enabled = multiLanguageSearch,
-                                onEnabledChange = onToggleMultiLanguageSearch,
-                                online = onlineKeywordLookup,
-                                onOnlineChange = onToggleOnlineKeywordLookup,
-                            )
-                            SourceSheetDivider()
-                        }
-                    }
-                    if (comicSources.isNotEmpty()) {
-                        item(key = "comic_heading") { SourceSectionLabel(tr("漫画源"), 4) }
-                        itemsIndexed(comicSources, key = { _, source -> "comic:${source.id}" }) { index, source ->
-                            LibrarySourceOption(source.name, source.id, picked == "source:${source.id}",
-                                4 + index, sourceId = source.id) {
-                                pick("source:${source.id}") { onSelectSource(source.id) }
-                            }
-                        }
-                    }
-                    if (novelSources.isNotEmpty()) {
-                        val offset = 4 + comicSources.size
-                        item(key = "novel_heading") { SourceSectionLabel(tr("小说源"), offset) }
-                        itemsIndexed(novelSources, key = { _, source -> "novel:${source.id}" }) { index, source ->
-                            LibrarySourceOption(source.name, source.id, picked == "source:${source.id}",
-                                offset + index, sourceId = source.id) {
-                                pick("source:${source.id}") { onSelectSource(source.id) }
-                            }
-                        }
-                    }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            val q = query.trim()
+            val matches = { name: String -> q.isEmpty() || name.contains(q, ignoreCase = true) }
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 430.dp).paperOverscroll()
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val aggComic = picked == "aggregate:comic"
+                    if (matches(tr("聚搜")) || matches(tr("聚合漫画"))) {
+                        SourceFlowChip(tr("聚搜"), aggComic) {
+                            pick("aggregate:comic") { onSelectAggregate("comic") }
+                        }
+                    }
+                    val aggNovel = picked == "aggregate:novel"
+                    if (matches(tr("聚搜")) || matches(tr("聚合小说"))) {
+                        SourceFlowChip(tr("聚搜·小说"), aggNovel) {
+                            pick("aggregate:novel") { onSelectAggregate("novel") }
+                        }
+                    }
+                    (comicSources + novelSources).distinctBy { it.id }.forEach { source ->
+                        if (!matches(source.name)) return@forEach
+                        SourceFlowChip(source.name, picked == "source:${source.id}") {
+                            pick("source:${source.id}") { onSelectSource(source.id) }
+                        }
+                    }
+                }
+                if ((comicSources + novelSources).none { matches(it.name) } && q.isNotEmpty()) {
+                    Text(tr("没有匹配的书源"), color = colors.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WenkuTextButton(
+                    text = tr("管理书源"),
+                    onClick = paperOpen(onManageSources),
+                    wenkuSymbol = WenkuSymbol.Settings,
+                    compact = true,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    tr("多语言搜索"),
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(6.dp))
+                Switch(checked = multiLanguageSearch, onCheckedChange = onToggleMultiLanguageSearch, modifier = Modifier.scale(0.75f))
+            }
         }
+    }
+}
+
+/** 参考图 4：书源浮层里的小胶囊（未选中的为透明底灰字，选中的为深色实心）。 */
+@Composable
+private fun SourceFlowChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .background(if (selected) colors.onSurface else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) colors.surface else colors.onSurface.copy(alpha = 0.78f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

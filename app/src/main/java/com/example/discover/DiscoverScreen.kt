@@ -84,6 +84,8 @@ import com.example.ui.pixiv.PixivMasonryFeed
 import com.example.ui.pixiv.PixivRankingBar
 import com.example.ui.pixiv.PixivTrendingTagsGrid
 import com.example.ui.pixiv.pixivRankingMode
+import com.example.ui.discover.DiscoverCategoryChips
+import com.example.ui.discover.DiscoverSourcePills
 import com.example.ui.components.*
 import com.example.ui.mascot.MascotSpriteSheet
 import com.example.ui.feedback.LocalHapticsEnabled
@@ -106,8 +108,9 @@ import kotlin.math.abs
 fun DiscoverScreen(manager: SourceManager, favorites: List<FavoriteItem>, favoriteKeys: Set<String>,
     onFollow: (SearchBook, Boolean) -> Unit, onOpen: (SearchBook) -> Unit,
     onLatest: (SearchBook) -> Unit, onSourceManagement: () -> Unit, readingTitles: Set<String> = emptySet(), refreshRequest: Int = 0, downloadEntry: @Composable () -> Unit = {},
-    onOpenPixivArtwork: ((String) -> Unit)? = null, onOpenPixivArtist: ((String) -> Unit)? = null) {
-    var partition by rememberSaveable { mutableStateOf(DiscoverPartition.COMIC) }
+    onOpenPixivArtwork: ((String) -> Unit)? = null, onOpenPixivArtist: ((String) -> Unit)? = null,
+    initialPartition: DiscoverPartition? = null, onSearchKeyword: ((String) -> Unit)? = null) {
+    var partition by rememberSaveable { mutableStateOf(initialPartition ?: DiscoverPartition.COMIC) }
     val holder = rememberSaveableStateHolder()
     val partitionDrag = rememberWenkuPlaneDrag(DiscoverPartition.entries)
     val partitionPhase = rememberDiscoverRailPhase(partitionDrag, partition.ordinal, ownsRelease = false)
@@ -120,7 +123,7 @@ fun DiscoverScreen(manager: SourceManager, favorites: List<FavoriteItem>, favori
         holder.SaveableStateProvider(displayed.name) {
             DiscoverPartitionContent(manager, favorites, favoriteKeys, onFollow, onOpen, onLatest,
                 onSourceManagement, readingTitles, refreshRequest, displayed, { partition = it }, downloadEntry,
-                partition, partitionDrag, partitionPhase, onOpenPixivArtwork, onOpenPixivArtist)
+                partition, partitionDrag, partitionPhase, onOpenPixivArtwork, onOpenPixivArtist, onSearchKeyword)
         }
     }
 }
@@ -132,7 +135,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     onLatest: (SearchBook) -> Unit, onSourceManagement: () -> Unit, readingTitles: Set<String>, refreshRequest: Int,
     partition: DiscoverPartition, onPartition: (DiscoverPartition) -> Unit, downloadEntry: @Composable () -> Unit,
     selectedPartition: DiscoverPartition, partitionDrag: WenkuPlaneDrag<DiscoverPartition>, partitionPhase: State<Float>,
-    onOpenPixivArtwork: ((String) -> Unit)?, onOpenPixivArtist: ((String) -> Unit)?) {
+    onOpenPixivArtwork: ((String) -> Unit)?, onOpenPixivArtist: ((String) -> Unit)?, onSearchKeyword: ((String) -> Unit)? = null) {
     val (store, revision) = rememberDiscoverStore(partition)
     val model: DiscoverViewModel = viewModel(key = "discover_${partition.name}", factory = remember(manager, store) {
         object : ViewModelProvider.Factory {
@@ -560,30 +563,48 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     Box(Modifier.fillMaxSize().testTag("discover_screen")
         .onGloballyPositioned { screenOffset = it.positionInWindow() }
         .discoverSpotlight(menuWork != null, menuBounds, screenOffset)) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
         val tabletControls = com.example.ui.adaptive.rememberWindowPosture().isTablet
         Column(Modifier.align(Alignment.TopCenter).widthIn(max = 1280.dp).fillMaxSize()) {
-            CollapsingTabScreenHeader(fractionSource = headerFraction, modifier = Modifier.statusBarsPadding(), title = com.example.i18n.AppLocale.t("发现"), subtitle = "DISCOVER",
-                onTitleClick = {
-                    scope.launch {
-                        if (pixivOnly) {
-                            if (reduce) pixivGrid.scrollToItem(0) else pixivGrid.animateScrollToItem(0)
-                        } else if (reduce) grid.scrollToItem(0) else grid.animateScrollToItem(0)
-                    }
-                },
-                titleColor = glassTitleColor(), trailing = {
-                    DiscoverHeaderActions {
-                        if (!tabletControls) partitionPicker()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            downloadEntry()
-                            PullOutIconButton(
-                                icon = Icons.Outlined.Tune,
-                                contentDescription = com.example.i18n.AppLocale.t("发现设置"),
-                                onClick = { showSettings = true }
-                            )
+            // ═══ Saki 发现页紧凑顶栏：标题 + 漫画/小说切换 + 搜索胶囊 + 下载/设置，全部合并到最上面一行 ═══
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.example.ui.components.CompactTopTitle(
+                    title = com.example.i18n.AppLocale.t("发现"),
+                    subtitle = "DISCOVER",
+                    onClick = {
+                        scope.launch {
+                            if (pixivOnly) {
+                                if (reduce) pixivGrid.scrollToItem(0) else pixivGrid.animateScrollToItem(0)
+                            } else if (reduce) grid.scrollToItem(0) else grid.animateScrollToItem(0)
                         }
-                    }
-                })
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                com.example.ui.discover.DiscoverPartitionSwitch(selectedPartition, onPartition)
+                com.example.ui.components.CompactCircleButton(
+                    icon = Icons.Outlined.Refresh,
+                    contentDescription = com.example.i18n.AppLocale.t("刷新发现"),
+                    onClick = { light(); refreshVisibleFeed() },
+                    selected = refreshing,
+                    tint = if (refreshing) MaterialTheme.colorScheme.primary else null,
+                )
+                com.example.ui.components.CompactCircleButton(
+                    icon = Icons.Outlined.Tune,
+                    contentDescription = com.example.i18n.AppLocale.t("发现设置"),
+                    onClick = { showSettings = true })
+            }
+            // 参考图 4：搜索胶囊（输入关键词直接搜索当前分区）
+            DiscoverSearchRow(
+                enabled = enabled,
+                sourceId = sourceId,
+                onSelectSource = { id -> sourceId = id; nativeFeed = null; nativeCategory = null },
+                onManage = { showSources = true },
+                onSearch = { keyword -> onSearchKeyword?.invoke(keyword) },
+            )
             com.example.ui.adaptive.AdaptiveWorkspace(
                 // Use net width after navigation. The workspace handles a real vertical hinge separately.
                 splitAt = if (com.example.ui.adaptive.rememberWindowPosture().isCompactHeight) 2000.dp else 840.dp,
@@ -690,7 +711,7 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                                     loading = loading, error = error,
                                     empty = pixivBooks.isEmpty(), more = more,
                                     notice = when {
-                                        disabled -> tr("该漫画的书源已停用")
+                                        disabled -> ""
                                         pixivQueryDate == null -> state.notices[sourceId]
                                         else -> null
                                     },
@@ -737,10 +758,13 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                         .wenkuPlaneSwipe(dimensionDrag, currentDimension, enabled = menuWork == null,
                             onCommit = ::selectDimension)
                         .paperOverscroll(allowStart = false),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = LocalAppBottomInset.current + 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!split && !tabletControls) item(key = "partition", span = { GridItemSpan(maxLineSpan) }) {
-                        browseControls(false)
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = LocalAppBottomInset.current + 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!split) item(key = "discover_category_chips", span = { GridItemSpan(maxLineSpan) }) {
+                        DiscoverCategoryChips(
+                            selected, onPick = { store.put("categories", it) },
+                            onMore = { expanded = true },
+                        )
                     }
                     if (sourceId == "aggregate" || rows.isNotEmpty()) {
                         item(key = "discover_results_heading", span = { GridItemSpan(maxLineSpan) }) {
@@ -763,19 +787,6 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                             }
                         }
                     }
-                    if (state.errors.isNotEmpty()) item(key = "discover_error_summary", span = { GridItemSpan(maxLineSpan) }) {
-                        GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, end = 4.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    if (rows.isEmpty()) com.example.i18n.AppLocale.t("连接中断，已保留上次内容") else "${state.errors.size} 个书源暂时连接不上",
-                                    Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                PullOutIconButton(Icons.Outlined.Refresh, com.example.i18n.AppLocale.t("重试"), onClick = model::retry, glyphSize = 18.dp)
-                                PullOutIconButton(Icons.Outlined.Info, com.example.i18n.AppLocale.t("查看详情"), onClick = { noticesExpanded = true }, glyphSize = 18.dp)
-                            }
-                        }
-                    }
                     if (rows.isEmpty() && !state.loading) item(span = { GridItemSpan(maxLineSpan) }) {
                         DiscoverGlass(Modifier.fillMaxWidth()) {
                             val notice = state.notices[sourceId]
@@ -792,27 +803,27 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                             val manage = disabled || login
                             DiscoverEmptyState(if (filtered) MascotSpriteSheet.sadDrawable else MascotSpriteSheet.idleDrawable,
                                 when {
-                                    disabled -> tr("已停用")
+                                    disabled -> ""
                                     websiteAction != null -> tr("需要官网验证")
                                     login -> tr("登录")
                                     canSearch -> tr("已加载作品暂无匹配")
                                     filtered -> tr("换个分类，遇见新故事")
                                     dateWindow -> tr("所选时段暂无可确认的更新")
-                                    else -> tr("这个书源暂时没有数据")
+                                    else -> com.example.i18n.AppLocale.t("暂无内容")
                                 },
                                 when {
-                                    disabled -> tr("该漫画的书源已停用")
+                                    disabled -> ""
                                     websiteAction != null -> state.errors[sourceId] ?: tr("请在官网按提示操作")
                                     login -> tr("该源需要登录：请在书源管理中登录")
                                     canSearch -> tr("还有更多原站内容，可以继续查找")
                                     filtered -> tr("试试其他分类，或清除筛选继续浏览")
                                     noPicks -> tr("该站未提供独立推荐")
                                     dateWindow -> tr("仅显示源站有明确时间的更新")
-                                    comics && !notice.isNullOrBlank() -> tr(notice)
+                                    comics && !notice.isNullOrBlank() -> ""
                                     else -> tr("下拉刷新，或换个书源继续发现")
                                 },
                                 actionLabel = when {
-                                    disabled -> tr("管理书源")
+                                    disabled -> ""
                                     websiteAction != null -> websiteAction.label
                                     manage -> tr("管理书源")
                                     canSearch -> tr("继续查找")
@@ -848,19 +859,32 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
                         val work = rows[index]
                         com.example.ui.wenku.WenkuReflowItem(key = work.key, state = discoverReflow, order = index) {
                             val face = remember(work.book.sourceId, work.book.id, work.book.cover) { CatalogAnchor() }
-                            DiscoverCard(work, displayDimension, layout,
-                                rank = if (ranking) index + 1 else null,
-                                grid = grid,
-                                followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in favoriteKeys },
-                                unread = false,
-                                reverseColors = store.flag("green_rise", false), onClick = { open(work, face) }, coverAnchor = face,
-                                onFollow = { follow(work, it) }, onBlock = { block(work) },
-                                onMenu = { menuWork = work; menuBounds = it }, menuActive = menuWork?.key == work.key,
-                                sourceLabel = { id -> sources.firstOrNull { it.id == id }?.name ?: id }, entryIndex = index,
-                                coverSource = manager.getSource(work.book.sourceId),
-                                coverRequests = model.coverRequests,
-                                coverResumeCount = coverResumeCount,
-                            )
+                            val followed = work.variants.any { favoriteKey(it.book.sourceId, it.book.id) in favoriteKeys }
+                            val sourceLabel = sources.firstOrNull { it.id == work.book.sourceId }?.name ?: work.book.sourceId
+                            if (layout == DiscoverLayout.GRID && !com.example.ui.adaptive.rememberWindowPosture().isTablet) {
+                                com.example.ui.discover.DiscoverCompactGridCard(
+                                    work = work,
+                                    followed = followed,
+                                    sourceName = sourceLabel,
+                                    coverSource = manager.getSource(work.book.sourceId),
+                                    onClick = { open(work, face) },
+                                    onFollow = { follow(work, it) },
+                                )
+                            } else {
+                                DiscoverCard(work, displayDimension, layout,
+                                    rank = if (ranking) index + 1 else null,
+                                    grid = grid,
+                                    followed = followed,
+                                    unread = false,
+                                    reverseColors = store.flag("green_rise", false), onClick = { open(work, face) }, coverAnchor = face,
+                                    onFollow = { follow(work, it) }, onBlock = { block(work) },
+                                    onMenu = { menuWork = work; menuBounds = it }, menuActive = menuWork?.key == work.key,
+                                    sourceLabel = { id -> sources.firstOrNull { it.id == id }?.name ?: id }, entryIndex = index,
+                                    coverSource = manager.getSource(work.book.sourceId),
+                                    coverRequests = model.coverRequests,
+                                    coverResumeCount = coverResumeCount,
+                                )
+                            }
                         }
                     }
                     if (state.loading) items(if (rows.isEmpty()) 6 else 2) {
