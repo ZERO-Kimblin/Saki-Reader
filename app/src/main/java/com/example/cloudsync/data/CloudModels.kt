@@ -23,7 +23,9 @@ import androidx.room.PrimaryKey
 enum class CloudSource(val id: String, val displayName: String, val localSourceId: String) {
     // 本地书源 id 必须与 JsComicSource.id（"js_" + sourceKey）一致，否则云端收藏点开时找不到书源。
     JM("jm", "禁漫天堂", "js_jm"),
-    COPY("copymanga", "拷贝漫画", "js_copy_manga");
+    COPY("copymanga", "拷贝漫画", "js_copy_manga"),
+    ZAIMANHUA("zaimanhua", "再漫画", "js_zaimanhua"),
+    NOYACG("noyacg", "NoyAcg", "js_noyacg");
 
     companion object {
         fun of(id: String): CloudSource? = entries.firstOrNull { it.id == id }

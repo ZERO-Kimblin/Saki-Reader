@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -54,6 +55,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +85,8 @@ import com.example.ui.wenku.EditorialCover
 fun RefShelfScreen(
     books: List<Book>,
     favoriteItems: List<FavoriteItem>,
+    /** 小说书源 id 集合：收藏条目的 favorite.sourceId 在其中则归到「小说」，否则归到「漫画」 */
+    novelSourceIds: Set<String> = emptySet(),
     initialKind: String = "comic",
     /** 分类名（本地书架分类；空列表表示不显示分类行） */
     categories: List<String> = emptyList(),
@@ -107,9 +113,9 @@ fun RefShelfScreen(
     var status by rememberSaveable { mutableStateOf("all") }
     val isComic = kind == "comic"
 
-    // 云端模式：显示云端收藏面板（不把云端条目混进本地网格），并用顶部胶囊切回本地
+    // 云端模式：只显示云端收藏（按软件：禁漫 / 拷贝 / 再漫画 / NoyAcg…），不把云端条目混进本地网格
     if (cloudMode && cloudSlot != null) {
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().statusBarsPadding()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -132,22 +138,31 @@ fun RefShelfScreen(
                     onPickCloud = { onCloudModeChange(!cloudMode) },
                 )
                 Spacer(Modifier.weight(1f))
-                CompactCircleButton(Icons.Outlined.Search, tr("搜索书架"), onOpenSearch)
                 CompactCircleButton(Icons.Filled.Add, tr("导入本地书"), onImport)
             }
+            Text(
+                text = tr("云端收藏夹 · 按软件分开"),
+                fontSize = 11.sp,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
             Box(Modifier.fillMaxWidth().weight(1f)) { cloudSlot() }
         }
         return
     }
 
+    // 本地书架：漫画 = 本地漫画（book.isComic）；小说 = 本地导入的小说（!book.isComic）
     val kindBooks = remember(books, kind) { books.filter { it.isComic == isComic } }
     val filteredByCategory = remember(kindBooks, selectedCategory) {
         if (selectedCategory.isNullOrBlank()) kindBooks
         else kindBooks.filter { book -> book.category == selectedCategory }
     }
-    // 在线收藏：漫画书架显示漫画源条目；小说书架显示小说源条目（按源是否小说源判断）
-    val kindFavs = remember(favoriteItems, kind) {
-        if (kind == "novel") favoriteItems else favoriteItems
+    // 在线收藏：按来源是否小说源区分 —— 小说书架只显示小说源收藏，漫画书架只显示漫画源收藏
+    val kindFavs = remember(favoriteItems, kind, novelSourceIds) {
+        favoriteItems.filter { item ->
+            val isNovelFav = item.favorite.sourceId in novelSourceIds
+            if (kind == "novel") isNovelFav else !isNovelFav
+        }
     }
 
     fun statusOf(book: Book): String = when {
@@ -155,9 +170,18 @@ fun RefShelfScreen(
         book.currentChapterIndex > 0 || book.lastReadTime > book.addedTime -> "reading"
         else -> "want"
     }
-    val readingCount = remember(kindBooks) { kindBooks.count { statusOf(it) == "reading" } }
-    val wantCount = remember(kindBooks) { kindBooks.count { statusOf(it) == "want" } }
-    val finishedCount = remember(kindBooks) { kindBooks.count { statusOf(it) == "finished" } }
+    fun favStatus(item: FavoriteItem): String {
+        val p = item.progress
+        val finished = p != null && p.seenChapterCount > 0 && p.lastChapterIndex + 1 >= p.seenChapterCount
+        return when {
+            finished -> "finished"
+            p != null && p.lastChapterIndex >= 0 -> "reading"
+            else -> "want"
+        }
+    }
+    val readingCount = remember(kindBooks, kindFavs) { kindBooks.count { statusOf(it) == "reading" } + kindFavs.count { favStatus(it) == "reading" } }
+    val wantCount = remember(kindBooks, kindFavs) { kindBooks.count { statusOf(it) == "want" } + kindFavs.count { favStatus(it) == "want" } }
+    val finishedCount = remember(kindBooks, kindFavs) { kindBooks.count { statusOf(it) == "finished" } + kindFavs.count { favStatus(it) == "finished" } }
     val filteredBooks = remember(filteredByCategory, status) {
         if (status == "all") filteredByCategory else filteredByCategory.filter { statusOf(it) == status }
     }
@@ -177,7 +201,7 @@ fun RefShelfScreen(
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         state = gridState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -292,7 +316,7 @@ fun RefShelfScreen(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    // 最右侧省略号 → 3D 书架 / 平面书架 切换按钮
+                    // 最右侧：3D 书架 / 平面书架 切换按钮（与云端收藏无关）
                     Box(
                         modifier = Modifier
                             .padding(start = 6.dp)
@@ -300,12 +324,16 @@ fun RefShelfScreen(
                             .clip(CircleShape)
                             .background(if (use3d) colors.primary else colors.surface.copy(alpha = 0.85f))
                             .border(0.5.dp, if (use3d) Color.Transparent else colors.outlineVariant.copy(alpha = 0.3f), CircleShape)
-                            .clickable { onToggle3d(!use3d) },
+                            .clickable { onToggle3d(!use3d) }
+                            .semantics {
+                                contentDescription = if (use3d) tr("当前3D书架，点击切换为平面书架") else tr("当前平面书架，点击切换为3D书架")
+                            }
+                            .testTag("shelf_toggle_3d"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (use3d) Icons.Outlined.ViewAgenda else Icons.Outlined.ViewModule,
-                            contentDescription = if (use3d) tr("切换到平面书架") else tr("切换到3D书架"),
+                            contentDescription = null,
                             tint = if (use3d) colors.onPrimary else colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -356,10 +384,11 @@ fun RefShelfScreen(
                 } else null,
                 finished = book.isFinished,
                 index = 0,
+                badge = if (book.sourceId.isNullOrBlank()) tr("本地") else tr("本地"),
             )
         }
-        // ── 在线收藏（书架中的在线条目；封面下方两行书名）──
-        if (!use3d) items(filteredFavs, key = { "f-${it.key}" }) { item ->
+        // ── 在线收藏（书架中的在线条目；封面下方两行书名；3D 模式下也在立体书架下方保留）──
+        items(filteredFavs, key = { "f-${it.key}" }) { item ->
             RefShelfCard(
                 title = item.favorite.title,
                 coverModel = item.favorite.localThumbPath?.takeIf { it.isNotBlank() } ?: item.favorite.coverUrl,
@@ -369,12 +398,13 @@ fun RefShelfScreen(
                 },
                 finished = item.progress?.let { p -> p.seenChapterCount > 0 && p.lastChapterIndex + 1 >= p.seenChapterCount } == true,
                 index = 1,
+                badge = tr("收藏"),
             )
         }
     }
 }
 
-/** 本地(漫画/小说) + 云端 三态切换胶囊；点哪边哪边变黑。 */
+/** 本地(漫画/小说) + 云端 三态切换胶囊；点哪边哪边变黑（selected = 主题色实心）。 */
 @Composable
 private fun ShelfSwitcher(
     isComic: Boolean,
@@ -395,21 +425,27 @@ private fun ShelfSwitcher(
     ) {
         ShelfSwitcherButton(
             icon = Icons.Filled.Palette,
+            label = tr("漫画"),
             selected = !cloudMode && isComic,
             contentDescription = tr("漫画书架"),
             onClick = onPickLocalComic,
+            testTag = "shelf_switch_comic",
         )
         ShelfSwitcherButton(
             icon = Icons.Filled.Bookmark,
+            label = tr("小说"),
             selected = !cloudMode && !isComic,
             contentDescription = tr("小说书架"),
             onClick = onPickLocalNovel,
+            testTag = "shelf_switch_novel",
         )
         ShelfSwitcherButton(
             icon = Icons.Outlined.Cloud,
+            label = tr("云"),
             selected = cloudMode,
             contentDescription = tr("云端收藏夹"),
             onClick = onPickCloud,
+            testTag = "shelf_switch_cloud",
         )
     }
 }
@@ -417,25 +453,37 @@ private fun ShelfSwitcher(
 @Composable
 private fun ShelfSwitcherButton(
     icon: ImageVector,
+    label: String,
     selected: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
+    testTag: String = "",
 ) {
     val colors = MaterialTheme.colorScheme
-    // 选中 = 深色实心 + 反白图标；未选中 = 透明 + 浅灰图标
-    Box(
+    // 选中 = 深色实心 + 反白图标/文字；未选中 = 透明 + 浅灰
+    Row(
         modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(50))
             .background(if (selected) colors.primary else Color.Transparent)
-            .clickable(role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (selected) colors.onPrimary else colors.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+            maxLines = 1,
         )
     }
 }
@@ -479,6 +527,7 @@ private fun RefShelfCard(
     finished: Boolean = false,
     ebook3d: Boolean = false,
     index: Int = 0,
+    badge: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -523,6 +572,20 @@ private fun RefShelfCard(
                             listOf(Color.Black.copy(alpha = 0.26f), Color.Transparent, Color.White.copy(alpha = 0.10f))
                         )
                     )
+                )
+            }
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
                 )
             }
             if (finished) {

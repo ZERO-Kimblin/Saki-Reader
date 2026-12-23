@@ -42,6 +42,8 @@ class CloudSyncRepository(
     private val apis: Map<CloudSource, CloudSourceApi> = mapOf(
         CloudSource.JM to JmCloudApi(),
         CloudSource.COPY to CopyCloudApi(),
+        CloudSource.ZAIMANHUA to com.example.cloudsync.api.UnsupportedCloudApi(CloudSource.ZAIMANHUA),
+        CloudSource.NOYACG to com.example.cloudsync.api.UnsupportedCloudApi(CloudSource.NOYACG),
     )
 
     fun api(source: CloudSource): CloudSourceApi = apis.getValue(source)

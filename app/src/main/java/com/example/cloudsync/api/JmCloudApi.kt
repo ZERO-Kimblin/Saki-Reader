@@ -253,6 +253,27 @@ class JmCloudApi(
         RemoteFolder(id = id, name = name)
     }
 
+    override val supportsCloudFavorites: Boolean get() = true
+
+    override suspend fun fetchRemoteFavorites(): Result<List<RemoteFavorite>> = runCatching {
+        val out = ArrayList<RemoteFavorite>()
+        // 先取收藏夹（含默认夹 folder_id=""），再逐夹分页拉取
+        val folderIds = ArrayList<String>()
+        folderIds += ""
+        runCatching { listFolders().getOrNull() }.getOrNull()?.forEach { if (it.id !in folderIds) folderIds += it.id }
+        for (folderId in folderIds) {
+            var page = 1
+            while (page <= 20) {
+                val result = listFavorites(folderId, page).getOrElse { if (page == 1) null else throw it } ?: break
+                if (result.items.isEmpty()) break
+                out += result.items
+                if (!result.hasMore) break
+                page++
+            }
+        }
+        out.distinctBy { it.comicId }
+    }
+
     override suspend fun moveFavorite(comicId: String, folderId: String): Result<Unit> = runCatching {
         request(
             "/favorite_folder", "POST",

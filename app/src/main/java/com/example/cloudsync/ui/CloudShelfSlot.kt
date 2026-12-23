@@ -1,19 +1,70 @@
 package com.example.cloudsync.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.cloudsync.api.CloudApiError
+import com.example.cloudsync.api.RemoteFavorite
+import com.example.cloudsync.data.CloudCredentialStore
+import com.example.cloudsync.data.CloudSource
+import com.example.i18n.tr
+import com.example.library.GenericCoverLoader
 import com.example.source.SearchBook
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 书架页「云端收藏夹」直接嵌入用的面板：包装 CloudShelfPanel + CloudLoginDialog。
- * 点 Dock 上的书架 → 书架页顶部胶囊切到「云」时展示这里。
+ * 书架页「云端收藏夹」面板（按软件分组：禁漫天堂 / 拷贝漫画 / 再漫画 / NoyAcg）。
+ *
+ * 与 [CloudShelfPanel] 的区别：
+ * - 直接调用各软件的云端收藏 API（复用 [CloudViewModel.repo] 里的 api），拿到的是「账号里真实的
+ *   云端收藏夹」，不依赖先前是否做过本地同步；
+ * - 登录凭据使用已保存的账号（若该源已登录），否则展示「去登录」；
+ * - 每个软件切换时自动拉取它的收藏，互不混淆；本地书架内容绝不混入这里。
  */
 @Composable
 fun CloudShelfSlot(
@@ -21,50 +72,250 @@ fun CloudShelfSlot(
     onOpenFavorite: (SearchBook) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accounts by cloudViewModel.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
-    val folders by cloudViewModel.folders.collectAsStateWithLifecycle(initialValue = emptyList())
-    val favorites by cloudViewModel.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val source by cloudViewModel.source.collectAsStateWithLifecycle()
-    val selectedFolder by cloudViewModel.selectedFolder.collectAsStateWithLifecycle()
-    val syncing by cloudViewModel.syncing.collectAsStateWithLifecycle()
-    var showLogin by remember { mutableStateOf(false) }
-    val loginBusy by cloudViewModel.busy.collectAsStateWithLifecycle()
-    val loginError by cloudViewModel.loginError.collectAsStateWithLifecycle()
+    val accounts by cloudViewModel.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val credentialStore = remember { CloudCredentialStore.get(context) }
 
-    Box(modifier.fillMaxSize()) {
-        CloudShelfPanel(
-            source = source,
-            account = accounts.firstOrNull { it.source == source.id },
-            folders = folders,
-            favorites = favorites,
-            selectedFolder = selectedFolder,
-            syncing = syncing,
-            onSourceChanged = { cloudViewModel.setSource(it) },
-            onFolderSelected = { cloudViewModel.selectFolder(it) },
-            onLoginClick = { showLogin = true },
-            onSyncClick = { cloudViewModel.syncNow() },
-            onItemClick = { fav ->
-                val localSource = com.example.cloudsync.data.CloudSource.of(fav.source)?.localSourceId ?: fav.source
-                onOpenFavorite(
-                    SearchBook(
-                        id = fav.comicId,
-                        sourceId = localSource,
-                        title = fav.title,
-                        author = "",
-                        cover = fav.coverUrl,
-                    )
+    var items by remember { mutableStateOf<List<RemoteFavorite>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var loadedSource by remember { mutableStateOf<String?>(null) }
+    var showLogin by remember { mutableStateOf(false) }
+    var loginBusy by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf("") }
+
+    val account = accounts.firstOrNull { it.source == source.id }
+    val loggedIn = account?.loggedIn == true
+
+    suspend fun load() {
+        loading = true
+        error = ""
+        try {
+            val api = cloudViewModel.repo.api(source)
+            if (!api.supportsCloudFavorites) {
+                items = emptyList()
+                error = "${source.displayName} 暂不支持云端收藏同步"
+                loadedSource = source.id
+                return
+            }
+            // 用已保存凭据恢复会话，再拉取云端收藏
+            val credsJson = account?.encryptedCredentials?.takeIf { it.isNotBlank() }
+                ?: credentialStore.read(CloudCredentialStore.keyFor(source.id)).orEmpty()
+            val creds = runCatching {
+                val obj = org.json.JSONObject(credsJson)
+                obj.keys().asSequence().associateWith { k -> obj.optString(k) }
+            }.getOrDefault(emptyMap())
+            if (creds.isNotEmpty()) {
+                withContext(Dispatchers.IO) { api.restoreSession(creds) }
+            }
+            val result = withContext(Dispatchers.IO) { api.fetchRemoteFavorites() }
+            if (result == null) {
+                items = emptyList()
+                error = "${source.displayName} 暂不支持云端收藏同步"
+            } else {
+                result.fold(
+                    onSuccess = { items = it; error = "" },
+                    onFailure = { e ->
+                        items = emptyList()
+                        error = when (e) {
+                            is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
+                            else -> e.message ?: tr("加载云端收藏失败")
+                        }
+                    },
                 )
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+            }
+            loadedSource = source.id
+        } finally {
+            loading = false
+        }
     }
+
+    // 切换软件 / 重新登录成功后自动刷新
+    LaunchedEffect(source.id, loggedIn, account?.encryptedCredentials) {
+        if (source.id != loadedSource || loggedIn) load()
+    }
+
+    Column(modifier.fillMaxSize()) {
+        // ── 软件切换胶囊：禁漫 / 拷贝 / 再漫画 / NoyAcg（云端收藏按软件各自独立）──
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CloudSource.entries.forEach { s ->
+                val selected = s == source
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                        .border(0.5.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                        .clickable { cloudViewModel.setSource(s) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = s.displayName,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                    .clickable { scope.launch { load() } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = tr("刷新"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+            }
+        }
+
+        if (!loggedIn) {
+            // 未登录：引导登录当前软件
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                    Icon(Icons.Filled.Cloud, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(tr("登录 ${source.displayName} 账号"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        tr("登录后可查看该软件的云端收藏夹，与本地书架分开显示"),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable { loginError = ""; showLogin = true }
+                            .padding(horizontal = 26.dp, vertical = 11.dp),
+                    ) {
+                        Text(tr("去登录"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+            }
+        } else if (loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(tr("正在加载云端收藏…"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else if (error.isNotBlank()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                    Text(error, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .clickable { scope.launch { load() } }
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                    ) {
+                        Text(tr("重试"), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        } else if (items.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text(tr("${source.displayName} 云端收藏夹是空的"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(items, key = { "${it.comicId}" }) { item ->
+                    RemoteFavoriteCard(item = item, source = source) {
+                        val localSource = source.localSourceId
+                        onOpenFavorite(
+                            SearchBook(
+                                id = item.comicId,
+                                sourceId = localSource,
+                                title = item.title,
+                                author = "",
+                                cover = item.coverUrl,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (showLogin) {
         CloudLoginDialog(
             source = source,
             onDismiss = { showLogin = false },
-            onLogin = { u, p -> cloudViewModel.login(u, p) },
+            onLogin = { u, p ->
+                loginBusy = true
+                loginError = ""
+                scope.launch {
+                    val result = cloudViewModel.repo.login(source, u, p)
+                    result.onFailure { loginError = it.message ?: tr("登录失败") }
+                    loginBusy = false
+                    if (result.isSuccess) {
+                        showLogin = false
+                        load()
+                    }
+                }
+            },
             busy = loginBusy,
             error = loginError,
+        )
+    }
+}
+
+@Composable
+private fun RemoteFavoriteCard(item: RemoteFavorite, source: CloudSource, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) { GenericCoverLoader.get(context) }
+    Column(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f / 1.4f)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        ) {
+            if (item.coverUrl != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(item.coverUrl).crossfade(true).build(),
+                    imageLoader = imageLoader,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(item.title.take(1), fontSize = 26.sp, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                }
+            }
+        }
+        Text(
+            text = item.title,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

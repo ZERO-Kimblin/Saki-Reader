@@ -280,6 +280,8 @@ fun HomeScreen(
     onGoToPrivacySettings: () -> Unit = onSettingsClick,
     /* ══════════════ Saki Reader：书架「本地 / 云端收藏」切换 ══════════════ */
     cloudSlotForShelf: (@Composable () -> Unit)? = null,
+    /** 小说书源 id 集合（用于把「我喜欢的」按小说/漫画分开显示） */
+    novelSourceIds: Set<String> = emptySet(),
     shelfShowsCloud: Boolean = false,
     onToggleCloud: () -> Unit = {},
     cloudSlot: (@Composable () -> Unit)? = null,
@@ -1386,6 +1388,7 @@ fun HomeScreen(
                                     }.filter { it.isComic == (shelfKind == "comic") }
                                 },
                                 favoriteItems = favoriteItems,
+                                novelSourceIds = novelSourceIds,
                                 initialKind = shelfKind,
                                 categories = remember(categories, inaccessibleCategories) {
                                     listOf(DEFAULT_CATEGORY) + categories.map { it.name }.filter { it !in inaccessibleCategories && it != DEFAULT_CATEGORY }
@@ -1420,7 +1423,12 @@ fun HomeScreen(
                                 state = search,
                                 books = shelfCards,
                                 downloadedComics = downloadedComics,
-                                favorites = kindFavorites,
+                                favorites = remember(favoriteItems, shelfKind, novelSourceIds) {
+                                    favoriteItems.filter { item ->
+                                        val isNovelFav = item.favorite.sourceId in novelSourceIds
+                                        if (shelfKind == "novel") isNovelFav else !isNovelFav
+                                    }
+                                },
                                 inaccessibleCategories = inaccessibleCategories,
                                 favoritesLocked = favoritesLocked,
                                 onBookClick = { book -> dismissSearchKeyboard(); openShelfCard(book) },

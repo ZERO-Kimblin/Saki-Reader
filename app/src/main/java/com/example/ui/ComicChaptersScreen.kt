@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WatchLater
+import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.ui.components.CatalogAnchor
 import com.example.ui.components.LocalCatalogFlights
@@ -219,8 +221,14 @@ fun ComicChaptersScreen(
     onAddToLocalShelf: (() -> Unit)? = null,
     onWatchLater: (() -> Unit)? = null,
     watchLater: Boolean = false,
+    watchLaterKeys: List<String> = emptyList(),
 ) {
     val context = LocalContext.current
+    // 实时稍后再看状态：以 WatchLaterStore.ids 为准，避免跨页切换后按钮状态陈旧
+    val liveWatchIds by com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle()
+    val liveWatchLater = book?.let { "${it.sourceId}::${it.id}" }?.let { key ->
+        if (watchLaterKeys.isNotEmpty()) key in watchLaterKeys else key in liveWatchIds
+    } ?: watchLater
     val ordered = remember(chapters) { ComicReadingLogic.ordered(chapters) }
     // 纯逻辑层只认状态枚举，这里把实体降维成 state
     val stateOnly = remember(chapterStates) { chapterStates.mapValues { it.value.state } }
@@ -687,7 +695,7 @@ fun ComicChaptersScreen(
                                 onToggleFavorite = onToggleFavorite?.let { { it(!favorite) } },
                                 onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } },
                                 onWatchLater = onWatchLater,
-                                watchLater = watchLater)
+                                watchLater = liveWatchLater)
                         }
                         if (!selectionMode) readingActions()
                     }
@@ -734,7 +742,7 @@ fun ComicChaptersScreen(
                             onToggleFavorite = onToggleFavorite?.let { { it(!favorite) } },
                             onDownloadAll = onDownloadAll?.let { download -> { download(downloadTargets) } },
                             onWatchLater = onWatchLater,
-                            watchLater = watchLater,
+                            watchLater = liveWatchLater,
                         )
                     }
                     if (loadingDirectory || error != null && chapters.isEmpty()) {
@@ -1439,31 +1447,57 @@ private fun SakiHeroActionButton(
         selected -> MintPrimary
         else -> MintPrimary.copy(alpha = 0.12f)
     }
-    Row(
+    // 窄屏下 4 个按钮并排时，图标竖排在上、文字在下，避免文字被挤成「…」
+    var compact by remember { mutableStateOf(false) }
+    BoxWithConstraints(
         modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.5f)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .alpha(if (enabled) 1f else 0.5f),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = label,
-            color = tint,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        compact = maxWidth < 84.dp
+        if (compact) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+                Text(
+                    text = label,
+                    color = tint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { contentDescription = label },
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = label,
+                    color = tint,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { contentDescription = label },
+                )
+            }
+        }
     }
 }
 
@@ -1512,13 +1546,39 @@ private fun ComicHeroHeader(
                 } else {
                     Modifier
                 }
-                BookCoverFrame(
-                    modifier = Modifier.size(coverWidth, coverWidth * 1.4f).then(coverAction)
-                        .catalogCoverMotion(book.sourceId, book.id, anchor),
-                    elevation = 8.dp, reflected = art.color,
-                ) {
-                    art.Face(book.title, book.author, if (textMode) "BOOK" else "COMIC",
-                        description = if (onOpenCover == null) book.title else null)
+                Box(Modifier.size(coverWidth, coverWidth * 1.4f).then(coverAction)
+                    .catalogCoverMotion(book.sourceId, book.id, anchor)) {
+                    BookCoverFrame(
+                        modifier = Modifier.fillMaxSize(),
+                        elevation = 8.dp, reflected = art.color,
+                    ) {
+                        art.Face(book.title, book.author, if (textMode) "BOOK" else "COMIC",
+                            description = if (onOpenCover == null) book.title else null)
+                    }
+                    // 封面左下角：稍后再看按钮（替换原来的收藏爱心）
+                    if (onWatchLater != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(if (watchLater) MintPrimary else Color.Black.copy(alpha = 0.42f))
+                                .clickable(enabled = true, role = Role.Button) { onWatchLater() }
+                                .testTag("cover_watch_later")
+                                .semantics {
+                                    contentDescription = if (watchLater) tr("已加入稍后再看") else tr("加入稍后再看")
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (watchLater) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
             val metadata: @Composable (Modifier) -> Unit = { modifier ->

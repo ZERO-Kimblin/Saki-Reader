@@ -69,39 +69,10 @@ fun CloudSyncScreen(
                 )
             }
         }
-        CloudShelfPanel(
-            source = source,
-            account = accounts.firstOrNull { it.source == source.id },
-            folders = folders,
-            favorites = favorites,
-            selectedFolder = selectedFolder,
-            syncing = syncing,
-            onSourceChanged = { cloudViewModel.setSource(it) },
-            onFolderSelected = { cloudViewModel.selectFolder(it) },
-            onLoginClick = { showLogin = true },
-            onSyncClick = { cloudViewModel.syncNow() },
-            onItemClick = { fav ->
-                val localSource = com.example.cloudsync.data.CloudSource.of(fav.source)?.localSourceId ?: fav.source
-                onOpenFavorite(
-                    SearchBook(
-                        id = fav.comicId,
-                        sourceId = localSource,
-                        title = fav.title,
-                        author = "",
-                        cover = fav.coverUrl,
-                    )
-                )
-            },
+        com.example.cloudsync.ui.CloudShelfSlot(
+            cloudViewModel = cloudViewModel,
+            onOpenFavorite = onOpenFavorite,
             modifier = Modifier.fillMaxWidth().weight(1f),
-        )
-    }
-    if (showLogin) {
-        CloudLoginDialog(
-            source = source,
-            onDismiss = { showLogin = false },
-            onLogin = { u, p -> cloudViewModel.login(u, p) },
-            busy = loginBusy,
-            error = loginError,
         )
     }
 }

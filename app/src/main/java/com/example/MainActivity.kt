@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.layer.drawLayer
+import com.example.source.isNovelSource
 import com.example.ui.wenku.LocalWallpaperGlass
 import com.example.ui.wenku.WallpaperGlass
 import com.example.library.readerState
@@ -291,6 +292,14 @@ class MainActivity : ComponentActivity() {
             )
             // Saki Reader：书架「本地收藏 / 云端收藏」切换
             var shelfShowsCloud by rememberSaveable { mutableStateOf(false) }
+            // Saki Reader：把所有「小说源」id 注入 MainViewModel，供书架把收藏按小说/漫画归类
+            val allSourceList by libraryViewModel.sourceManager.allSources.collectAsStateWithLifecycle()
+            val novelSourceIds = remember(allSourceList) {
+                allSourceList.filter { it.isNovelSource }.map { it.id }.toSet()
+            }
+            androidx.compose.runtime.LaunchedEffect(novelSourceIds) {
+                viewModel.novelSourceIds.value = novelSourceIds
+            }
             var lastTabTapMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
             val sourceViewModel: com.example.source.SourceViewModel = viewModel(
                 factory = viewModelFactory {
@@ -1003,6 +1012,10 @@ class MainActivity : ComponentActivity() {
                                                 categories = categories,
                                                 shelfCategory = shelfCategory,
                                                 onShelfCategoryChange = { shelfCategory = it },
+                                                /* Saki Reader：书架云端收藏切换（与 Dock 再点一次共用同一状态） */
+                                                shelfShowsCloud = shelfShowsCloud,
+                                                onToggleCloud = { shelfShowsCloud = !shelfShowsCloud },
+                                                novelSourceIds = novelSourceIds,
                                                 onBookClick = { book ->
                                                     viewModel.commitAllPendingBookDeletions()
                                                     viewModel.selectBook(book)
@@ -1135,9 +1148,15 @@ class MainActivity : ComponentActivity() {
                                             )
                                             2 -> {
                                                 val watchIds by com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle()
+                                                val watchMeta by com.example.data.favorite.WatchLaterStore.meta.collectAsStateWithLifecycle()
                                                 val favItems by viewModel.favoriteItems.collectAsStateWithLifecycle()
-                                                val watchItems = remember(watchIds, favItems) {
-                                                    watchIds.mapNotNull { key -> favItems.firstOrNull { it.key == key } }
+                                                val watchContext = androidx.compose.ui.platform.LocalContext.current
+                                                val watchItems = remember(watchIds, favItems, watchMeta) {
+                                                    // 收藏里有的优先；取消收藏后用持久化的元数据兜底展示，避免稍后再看页空白
+                                                    watchIds.mapNotNull { key ->
+                                                        favItems.firstOrNull { it.key == key }
+                                                            ?: com.example.data.favorite.WatchLaterStore.resolve(watchContext, favItems, key)
+                                                    }
                                                 }
                                                 com.example.ui.WatchLaterScreen(
                                                     items = watchItems,
@@ -1153,7 +1172,7 @@ class MainActivity : ComponentActivity() {
                                                         )
                                                         navController.navigate(libraryViewModel.workRoute())
                                                     },
-                                                    onRemove = { item -> viewModel.removeWatchLater(item.key) },
+                                                    onRemove = { item -> viewModel.removeWatchLaterAndUnfavorite(item) },
                                                     onClear = { viewModel.clearWatchLater() },
                                                     modifier = Modifier.fillMaxSize(),
                                                     extraBottomPadding = LocalAppBottomInset.current,
@@ -1332,10 +1351,8 @@ class MainActivity : ComponentActivity() {
                                     if (lastDiscoverTap > 0L && now - lastDiscoverTap in 1..400) { discoverRefreshRequest++; lastDiscoverTap = 0L }
                                     else lastDiscoverTap = now
                                 } else lastDiscoverTap = 0L
-                                // 点 Dock「书架」：若当前已在书架，再点一次切到云端收藏夹（带切换动效）；否则先回书架页
-                                if (tab == 1) {
-                                    if (selectedTab == 1) shelfShowsCloud = !shelfShowsCloud else shelfShowsCloud = false
-                                }
+                                // 点 Dock「书架」总是回到本地书架（云端收藏夹由书架页顶部「云」胶囊切换）
+                                if (tab == 1) shelfShowsCloud = false
                                 selectedTab = tab
                             }
                             PullOutVisibility(
@@ -1905,18 +1922,17 @@ class MainActivity : ComponentActivity() {
                                         else libraryViewModel.downloadComicChapters(it, selected)
                                     }
                                 },
+                                /* 稍后再看实时状态（跨页切换后按钮不陈旧） */
+                                watchLaterKeys = com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle().value,
                                 /* ── 喜欢 / 阅读进度（三态解耦） ── */
                                 favorite = comicFavorite,
                                 // 没有来源信息的书不能被喜欢（手动导入的本地文件）
                                 favoriteEnabled = comicSourceId.isNotBlank() && comicId.isNotBlank(),
                                 onToggleFavorite = { next ->
-                                    comicBook?.let { b ->
-                                        viewModel.toggleFavorite(b, next, chapters = comicChapters)
-                                        // 取消收藏 → 同步移出「稍后再看」（B 站式：稍后再看只保留在收藏里的条目）
-                                        if (!next) viewModel.removeWatchLater("$comicSourceId::$comicId")
-                                    }
+                                    comicBook?.let { b -> viewModel.toggleFavorite(b, next, chapters = comicChapters) }
                                 },
-                                watchLater = com.example.data.favorite.WatchLaterStore.contains("$comicSourceId::$comicId"),
+                                // 稍后再看：加到书架（收藏）并同时记录到「稍后」页；取消则从「稍后」移除
+                                watchLater = com.example.data.favorite.WatchLaterStore.ids.collectAsStateWithLifecycle().value.contains("$comicSourceId::$comicId"),
                                 onWatchLater = {
                                     val key = "$comicSourceId::$comicId"
                                     val current = comicBook
@@ -1926,7 +1942,13 @@ class MainActivity : ComponentActivity() {
                                         coverUrl = current?.cover,
                                     )
                                     val item = com.example.data.favorite.FavoriteItem(entity)
-                                    viewModel.toggleWatchLater(item)
+                                    val nowWatched = viewModel.toggleWatchLater(item)
+                                    if (nowWatched && current != null) {
+                                        // 稍后再看 = 加入书架（收藏），不触发下载
+                                        viewModel.toggleFavorite(current, true, chapters = comicChapters)
+                                    } else if (!nowWatched && current != null) {
+                                        viewModel.toggleFavorite(current, false)
+                                    }
                                 },
                                 onFavoriteLongPress = {
                                     comicBook?.let { viewModel.chooseFavoriteGroups(it, comicChapters) }

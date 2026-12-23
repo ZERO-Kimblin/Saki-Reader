@@ -235,4 +235,19 @@ class CopyCloudApi(
 
     override suspend fun moveFavorite(comicId: String, folderId: String): Result<Unit> =
         Result.failure(CloudApiError.Unsupported("拷贝漫画不支持收藏夹"))
+
+    override val supportsCloudFavorites: Boolean get() = true
+
+    override suspend fun fetchRemoteFavorites(): Result<List<RemoteFavorite>> = runCatching {
+        val out = ArrayList<RemoteFavorite>()
+        var page = 1
+        while (page <= 20) {
+            val result = listFavorites(DEFAULT_FOLDER_ID, page).getOrElse { if (page == 1) null else throw it } ?: break
+            if (result.items.isEmpty()) break
+            out += result.items
+            if (!result.hasMore) break
+            page++
+        }
+        out.distinctBy { it.comicId }
+    }
 }

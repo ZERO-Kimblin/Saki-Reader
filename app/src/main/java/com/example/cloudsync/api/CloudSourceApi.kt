@@ -34,6 +34,16 @@ interface CloudSourceApi {
 
     /** 把作品移动到收藏夹。不支持的源返回 Unsupported 错误。 */
     suspend fun moveFavorite(comicId: String, folderId: String): Result<Unit>
+
+    /**
+     * 直接拉取站点的「云端收藏」（只读浏览，不落库）：
+     * 用于书架云端收藏页按软件展示（禁漫 / 拷贝 / 再漫画 / NoyAcg）。
+     * 不支持的源返回 null（界面会提示暂不支持）。
+     */
+    suspend fun fetchRemoteFavorites(): Result<List<RemoteFavorite>>? = null
+
+    /** 是否是真正实现了云端收藏接口的源（仅作为标签/提示用）。 */
+    val supportsCloudFavorites: Boolean get() = false
 }
 
 data class LoginResult(

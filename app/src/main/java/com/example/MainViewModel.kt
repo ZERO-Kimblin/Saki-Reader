@@ -85,6 +85,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     var comicSourceProvider: (suspend (String) -> com.example.source.ComicSource?)? = null
 
+    /** 小说书源 id 集合（MainActivity 注入，用于书架把收藏按小说/漫画归类）。 */
+    val novelSourceIds = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+
     val favoriteRepository = com.example.data.favorite.FavoriteRepository(
         dao = database.favoriteDao(),
         comicSourceOf = { sourceId -> comicSourceProvider?.invoke(sourceId) },
@@ -343,6 +346,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleWatchLater(item: com.example.data.favorite.FavoriteItem): Boolean =
         com.example.data.favorite.WatchLaterStore.toggle(getApplication(), item)
+
+    /** 从「稍后再看」移除并同步取消收藏（移除时保留阅读进度）。 */
+    fun removeWatchLaterAndUnfavorite(item: com.example.data.favorite.FavoriteItem) {
+        com.example.data.favorite.WatchLaterStore.remove(getApplication(), item.key)
+        categoryUi.action { favoriteRepository.remove(item.favorite.sourceId, item.favorite.comicId) }
+    }
 
     fun clearWatchLater() {
         com.example.data.favorite.WatchLaterStore.ids.value.forEach { com.example.data.favorite.WatchLaterStore.remove(getApplication(), it) }
