@@ -95,7 +95,9 @@ internal fun LibraryViewModel.workRoute(
     chapter: String? = null,
     page: Int = 0,
 ): String {
-    val work = requireNotNull(comicBook.value)
+    // 不再 requireNotNull：快速切换/页面销毁时 comicBook 可能已被清空，
+    // 直接崩溃(IllegalArgumentException)比返回空路由更糟；空串由调用方忽略。
+    val work = comicBook.value ?: return ""
     return buildString {
         append(libraryDestinationRoute(destination, session))
         append(if (session == null) '?' else '&')

@@ -1426,7 +1426,7 @@ fun HomeScreen(
                                 books = shelfCards,
                                 downloadedComics = downloadedComics,
                                 favorites = remember(favoriteItems, shelfKind, novelSourceIds) {
-                                    if (shelfKind == "comic") emptyList()
+                                    if (shelfKind == "comic") favoriteItems.filter { it.favorite.sourceId !in novelSourceIds }
                                     else favoriteItems.filter { it.favorite.sourceId in novelSourceIds }
                                 },
                                 inaccessibleCategories = inaccessibleCategories,

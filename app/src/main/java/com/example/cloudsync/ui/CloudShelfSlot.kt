@@ -90,6 +90,10 @@ fun CloudShelfSlot(
 
     val account = accounts.firstOrNull { it.source == source.id }
     val loggedIn = account?.loggedIn == true
+    // accounts 是 Room flow，首次组合时还是 emptyList；此时不能急着判定“未登录/空收藏”。
+    // 等账号流第一次有数据（或确认确实没有该账号）后再加载。
+    val accountsSettled by cloudViewModel.accountsSettledFlow.collectAsStateWithLifecycle()
+    val accountsReady = accounts.isNotEmpty() || accountsSettled
     // 云端同步缓存（来自上次 CloudSyncRepository.pull 拉到的 cloud_favorites）——远程失败时兜底
     val cachedFavorites by cloudViewModel.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -180,8 +184,13 @@ fun CloudShelfSlot(
         }
     }
 
-    // 切换软件 / 重新登录成功后自动刷新
-    LaunchedEffect(source.id, loggedIn, account?.encryptedCredentials, loginAttempt) {
+    // 切换软件 / 重新登录成功后自动刷新（账号流就绪前不加载，避免“首次必空、第二次刷新才显示”）
+    LaunchedEffect(source.id, accountsReady, loggedIn, account?.encryptedCredentials, loginAttempt) {
+        if (!accountsReady) return@LaunchedEffect
+        if (source.id == loadedSource && loginAttempt == 0) {
+            // 已经为这个软件加载过，不重复加载
+            return@LaunchedEffect
+        }
         load()
     }
 

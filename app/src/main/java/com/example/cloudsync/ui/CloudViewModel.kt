@@ -53,8 +53,22 @@ class CloudViewModel(application: Application) : AndroidViewModel(application) {
     private val _loginError = MutableStateFlow("")
     val loginError: StateFlow<String> = _loginError.asStateFlow()
 
+    /** accounts 流是否已经完成第一次发射（Room 首帧），用于避免云端页在账号未回填时误判“未登录”。 */
+    @Volatile
+    var accountsSettled: Boolean = false
+        private set
+    private val _accountsSettledFlow = MutableStateFlow(false)
+    val accountsSettledFlow: StateFlow<Boolean> = _accountsSettledFlow
+
     init {
         viewModelScope.launch { repo.restoreSessions() }
+        viewModelScope.launch {
+            cloudDao.observeAccounts().collect {
+                accountsSettled = true
+                _accountsSettledFlow.value = true
+            }
+        }
+        // login/logout 之后 Room flow 可能延迟重发；这里保持 accountsSettled 为 true 即可（flow 本身会更新 accounts 列表）。
     }
 
     val accounts: Flow<List<CloudAccountEntity>> = cloudDao.observeAccounts()

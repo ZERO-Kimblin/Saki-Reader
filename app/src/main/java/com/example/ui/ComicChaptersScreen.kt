@@ -1458,7 +1458,9 @@ private fun SakiHeroActionButton(
             .alpha(if (enabled) 1f else 0.5f),
         contentAlignment = Alignment.Center,
     ) {
-        compact = maxWidth < 84.dp
+        // 4 个按钮并排时每个只有 ~78dp，文字（收藏云端=4字）在 13sp 下会被省略；
+        // 按宽度 <= 92dp 走紧凑竖排，且字号随宽度收缩，保证 4 个字完整显示（不再出现「…」）
+        compact = maxWidth <= 92.dp
         if (compact) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
@@ -1469,13 +1471,15 @@ private fun SakiHeroActionButton(
                 Text(
                     text = label,
                     color = tint,
-                    fontSize = 10.5.sp,
-                    lineHeight = 13.sp,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { contentDescription = label },
+                    overflow = TextOverflow.Visible,
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .semantics { contentDescription = label },
                 )
             }
         } else {

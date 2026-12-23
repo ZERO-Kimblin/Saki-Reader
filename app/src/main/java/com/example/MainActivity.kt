@@ -301,6 +301,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.novelSourceIds.value = novelSourceIds
             }
             var lastTabTapMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+            var lastDetailNavMs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
             val sourceViewModel: com.example.source.SourceViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer { com.example.source.SourceViewModel(application, libraryViewModel.sourceManager) }
@@ -536,6 +537,14 @@ class MainActivity : ComponentActivity() {
                                     else com.example.ui.feedback.MutingHapticFeedback),
                             ) {
                         val navController = rememberNavController()
+                        // 防重复/空路由导航：快速连点作品时避免多次推栈或对空路由 navigate 崩溃
+                        val openWorkDetail: (String) -> Unit = openWorkDetail@{ route ->
+                            if (route.isBlank()) return@openWorkDetail
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastDetailNavMs < 400L) return@openWorkDetail
+                            lastDetailNavMs = now
+                            runCatching { navController.navigate(route) }
+                        }
                         // Keep the graph stable when the preference changes or Android restores a task.
                         // A clean start in pure mode must never enqueue an empty splash destination.
                         val initialRoute = rememberSaveable(navController) {
@@ -965,6 +974,8 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxSize(),
                                         direction = { from, to -> if (to >= from) 1 else -1 }
                                     ) { tab ->
+                                        // 防御：tab 范围校验（快速切换/状态残留时避免 tabItems[tab] 越界崩溃）
+                                        if (tab !in tabItems.indices) return@WenkuPlaneTabSwitcher
                                         com.example.ui.components.DockPaneGuard(
                                             tab == selectedTab, dockPrivacy, tabItems[tab].label,
                                         ) {
@@ -1035,11 +1046,11 @@ class MainActivity : ComponentActivity() {
                                                     viewModel.commitAllPendingBookDeletions()
                                                     viewModel.selectBook(book)
                                                     if (book.isComic) {
-                                                        navController.navigate("comic_reader/${book.id}")
+                                                        openWorkDetail("comic_reader/${book.id}")
                                                     } else {
                                                         val volumeOpening = com.example.ui.wenku.WenkuVolumeFlightBridge
                                                             .isOpening(book.id.toString())
-                                                        navController.navigate("reader/${book.id}")
+                                                        openWorkDetail("reader/${book.id}")
                                                         if (volumeOpening) {
                                                             navController.currentBackStackEntry?.savedStateHandle
                                                                 ?.set("volumeShelfEntry", true)
@@ -1092,16 +1103,20 @@ class MainActivity : ComponentActivity() {
                                                 favoriteKeys = favoriteKeys,
                                                 favoriteShareSource = { libraryViewModel.sourceManager.getSource(it) },
                                                 onOpenFavorite = { item ->
-                                                    libraryViewModel.openComic(
-                                                        com.example.source.SearchBook(
-                                                            id = item.favorite.comicId,
-                                                            sourceId = item.favorite.sourceId,
-                                                            title = item.favorite.title,
-                                                            author = item.favorite.author,
-                                                            cover = item.favorite.coverUrl,
-                                                        )
-                                                    )
-                                                    navController.navigate(libraryViewModel.workRoute())
+                                                    if (item.favorite.sourceId.isNotBlank() && item.favorite.comicId.isNotBlank()) {
+                                                        runCatching {
+                                                            libraryViewModel.openComic(
+                                                                com.example.source.SearchBook(
+                                                                    id = item.favorite.comicId,
+                                                                    sourceId = item.favorite.sourceId,
+                                                                    title = item.favorite.title,
+                                                                    author = item.favorite.author,
+                                                                    cover = item.favorite.coverUrl,
+                                                                )
+                                                            )
+                                                            openWorkDetail(libraryViewModel.workRoute())
+                                                        }
+                                                    }
                                                 },
                                                 onCheckFavoriteUpdates = { viewModel.checkFavoriteUpdates(false) },
                                                 onRemoveFavorites = { keys -> viewModel.removeFavorites(keys) },
@@ -1155,8 +1170,12 @@ class MainActivity : ComponentActivity() {
                                                     com.example.cloudsync.ui.CloudShelfSlot(
                                                         cloudViewModel = cloudViewModel,
                                                         onOpenFavorite = { book ->
-                                                            libraryViewModel.openComic(book)
-                                                            navController.navigate(libraryViewModel.workRoute())
+                                                            if (book.sourceId.isNotBlank() && book.id.isNotBlank()) {
+                                                                runCatching {
+                                                                    libraryViewModel.openComic(book)
+                                                                    openWorkDetail(libraryViewModel.workRoute())
+                                                                }
+                                                            }
                                                         },
                                                     )
                                                 },
@@ -1185,7 +1204,7 @@ class MainActivity : ComponentActivity() {
                                                                 cover = item.favorite.coverUrl,
                                                             )
                                                         )
-                                                        navController.navigate(libraryViewModel.workRoute())
+                                                        openWorkDetail(libraryViewModel.workRoute())
                                                     },
                                                     onRemove = { item -> viewModel.removeWatchLaterAndUnfavorite(item) },
                                                     onClear = { viewModel.clearWatchLater() },
@@ -1233,15 +1252,15 @@ class MainActivity : ComponentActivity() {
                                                 onResolveRecordCovers = { libraryViewModel.resolveMissingRecordCovers(it) },
                                                 onOpenRecordDetail = { book ->
                                                     libraryViewModel.openComic(book)
-                                                    navController.navigate(libraryViewModel.workRoute())
+                                                    openWorkDetail(libraryViewModel.workRoute())
                                                 },
                                                 onOpenBook = { book ->
                                                     viewModel.commitAllPendingBookDeletions()
                                                     viewModel.selectBook(book)
                                                     if (book.isComic) {
-                                                        navController.navigate("comic_reader/${book.id}")
+                                                        openWorkDetail("comic_reader/${book.id}")
                                                     } else {
-                                                        navController.navigate("reader/${book.id}")
+                                                        openWorkDetail("reader/${book.id}")
                                                     }
                                                 },
                                                 /* ── 神回排行榜 ── */
@@ -1274,7 +1293,7 @@ class MainActivity : ComponentActivity() {
                                                                 format = "comic",
                                                             )
                                                         )
-                                                        navController.navigate(libraryViewModel.workRoute(chapter = m.chapterId))
+                                                        openWorkDetail(libraryViewModel.workRoute(chapter = m.chapterId))
                                                     } else {
                                                         android.widget.Toast.makeText(
                                                             this@MainActivity, "这本书已不在书库中",
@@ -1357,9 +1376,12 @@ class MainActivity : ComponentActivity() {
                             // Keep both the player and the Dock out of selection/search surfaces.
                             val searchCoversDock = !rail && selectedTab == 1 && shelfSearch.mounted
                             val selectTab: (Int) -> Unit = select@{ tab ->
-                                // 快速连续点击 Dock 防抖（120ms 内忽略重复点击，避免页面反复重建/切页崩溃）
+                                // 范围校验：任何越界 tab 值都忽略（防止动画/状态竞争导致的下标越界崩溃）
+                                if (tab !in tabItems.indices) return@select
+                                // 快速连续点击 Dock 防抖（180ms 内忽略重复点击，避免页面反复重建/切页崩溃）
                                 val nowMs = android.os.SystemClock.elapsedRealtime()
-                                if (nowMs - lastTabTapMs < 120L && tab != selectedTab) return@select
+                                if (nowMs - lastTabTapMs < 180L && tab != selectedTab) return@select
+                                if (tab == selectedTab) return@select
                                 lastTabTapMs = nowMs
                                 if (tab == 0) {
                                     val now = android.os.SystemClock.elapsedRealtime()
@@ -1730,12 +1752,12 @@ class MainActivity : ComponentActivity() {
                                     onOpenComic = { book ->
                                         if (!navController.openPixivArtwork(book)) {
                                             searchViewModel.openComic(book)
-                                            navController.navigate(searchViewModel.workRoute(session = sessionId))
+                                            openWorkDetail(searchViewModel.workRoute(session = sessionId))
                                         }
                                     },
                                     onOpenPixivArtwork = { navController.openPixivArtwork(it) },
                                     onOpenPixivArtist = { navController.openPixivArtist(it) },
-                                    onOpenLocalNovel = { book -> viewModel.selectBook(book); navController.navigate("reader/${book.id}") },
+                                    onOpenLocalNovel = { book -> viewModel.selectBook(book); openWorkDetail("reader/${book.id}") },
                                     extraBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                                     onBack = { navController.dismissPaperPage() },
                                 )
@@ -1919,10 +1941,10 @@ class MainActivity : ComponentActivity() {
                                 onChapterClick = { chapter ->
                                     if (comicIsTextMode) {
                                         libraryViewModel.loadChapterText(chapter)
-                                        navController.navigate(libraryViewModel.workRoute("novel_reader_online", librarySessionId, chapter.id))
+                                        openWorkDetail(libraryViewModel.workRoute("novel_reader_online", librarySessionId, chapter.id))
                                     } else {
                                         libraryViewModel.loadChapterImages(chapter)
-                                        navController.navigate(libraryViewModel.workRoute("comic_reader_online", librarySessionId, chapter.id))
+                                        openWorkDetail(libraryViewModel.workRoute("comic_reader_online", librarySessionId, chapter.id))
                                     }
                                 },
                                 onDownloadChapter = { chapter ->
@@ -2009,10 +2031,10 @@ class MainActivity : ComponentActivity() {
                                 onReadChapterAt = { chapter, page ->
                                     if (comicIsTextMode) {
                                         libraryViewModel.loadChapterText(chapter)
-                                        navController.navigate(libraryViewModel.workRoute("novel_reader_online", librarySessionId, chapter.id))
+                                        openWorkDetail(libraryViewModel.workRoute("novel_reader_online", librarySessionId, chapter.id))
                                     } else {
                                         libraryViewModel.loadChapterImages(chapter)
-                                        navController.navigate(libraryViewModel.workRoute("comic_reader_online", librarySessionId, chapter.id, page))
+                                        openWorkDetail(libraryViewModel.workRoute("comic_reader_online", librarySessionId, chapter.id, page))
                                     }
                                 },
                                 onMarkChapterRead = { chapter, index, read ->
@@ -2335,12 +2357,12 @@ class MainActivity : ComponentActivity() {
                                 onOpenComic = { book ->
                                     if (!navController.openPixivArtwork(book)) {
                                         libraryViewModel.openComic(book)
-                                        navController.navigate(libraryViewModel.workRoute())
+                                        openWorkDetail(libraryViewModel.workRoute())
                                     }
                                 },
                                 onOpenPixivArtwork = { navController.openPixivArtwork(it) },
                                 onOpenPixivArtist = { navController.openPixivArtist(it) },
-                                onOpenLocalNovel = { book -> viewModel.commitAllPendingBookDeletions(); viewModel.selectBook(book); navController.navigate("reader/${book.id}") },
+                                onOpenLocalNovel = { book -> viewModel.commitAllPendingBookDeletions(); viewModel.selectBook(book); openWorkDetail("reader/${book.id}") },
                                 extraBottomPadding = LocalAppBottomInset.current,
                                 onBack = { navController.dismissPaperPage() },
                             )
@@ -2351,8 +2373,13 @@ class MainActivity : ComponentActivity() {
                                 cloudViewModel = cloudViewModel,
                                 onBack = { navController.dismissPaperPage() },
                                 onOpenFavorite = { book ->
-                                    libraryViewModel.openComic(book)
-                                    navController.replacePaperPage(libraryViewModel.workRoute())
+                                    if (book.sourceId.isNotBlank() && book.id.isNotBlank()) {
+                                        runCatching {
+                                            libraryViewModel.openComic(book)
+                                            val route = libraryViewModel.workRoute()
+                                            if (route.isNotBlank()) navController.replacePaperPage(route)
+                                        }
+                                    }
                                 },
                             )
                         }

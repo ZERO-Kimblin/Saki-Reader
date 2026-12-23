@@ -423,7 +423,13 @@ fun Modifier.wenkuPlaneLayer(
             path.close()
             val operation = if (incoming) androidx.compose.ui.graphics.ClipOp.Intersect
                 else androidx.compose.ui.graphics.ClipOp.Difference
-            clipPath(path, operation) { this@onDrawWithContent.drawContent() }
+            // 性能：整页 clipPath 逐帧裁剪开销大（切换页面时卡顿的主因之一）。
+            // 只对直接拖拽（direct）保留斜切揭示；点击切换走轻量平移 + 透明度，不再整页裁剪。
+            if (direct) {
+                clipPath(path, operation) { this@onDrawWithContent.drawContent() }
+            } else {
+                this@onDrawWithContent.drawContent()
+            }
         }
     }
     .graphicsLayer {
@@ -438,9 +444,11 @@ fun Modifier.wenkuPlaneLayer(
         if (incoming) {
             translationX = -24f * dir * (1f - p) * density
             translationY = 12f * (1f - p) * density
+            alpha = 0.35f + 0.65f * p
         } else {
             translationX = 10f * dir * p * density
             translationY = -4f * p * density
+            alpha = 1f - 0.35f * p
         }
     }
 

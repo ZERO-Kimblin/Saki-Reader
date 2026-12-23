@@ -122,7 +122,7 @@ object WenkuSpacing {
 /** Wenku8 动效词表：时长、曲线、弹簧与列表延迟带。 */
 object WenkuMotion {
     const val CONTACT_MS = 120
-    const val ENTER_MS = 420
+    const val ENTER_MS = 240
     const val EXIT_MS = 320
     const val COVER_FLIGHT_MS = 560
     const val COVER_RETURN_MS = 540

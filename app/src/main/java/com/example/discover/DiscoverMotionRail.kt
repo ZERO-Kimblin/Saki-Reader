@@ -95,7 +95,9 @@ internal fun <T : Any> rememberDiscoverRailPhase(
         if (reduced || track != null) {
             clock.snapTo(selected.toFloat())
             if (ownsRelease && track != null) {
-                if (reduced) drag.clear() else drag.settle(track, drag.items[selected])
+                // 快速切换/列表变化时 selected 可能越界，用 getOrNull 兜底，避免崩溃
+                val target = drag.items.getOrNull(selected) ?: drag.items.firstOrNull()
+                if (reduced || target == null) drag.clear() else drag.settle(track, target)
             }
         } else clock.animateTo(selected.toFloat(), WenkuMotion.spring())
     }
