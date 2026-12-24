@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.source.importer.SourceImporter
 import com.example.source.impl.JsonBookSource
 import com.example.source.js.JsSourceRepo
+import com.example.source.js.BreezeSourceApi
+import com.example.ui.source.BreezeRepoEntry
 import com.example.source.js.ImportedComicSources
 import com.example.source.js.JsComicSource
 import com.example.source.js.TargetedVeneraOutcome
@@ -183,6 +185,79 @@ class SourceViewModel(
                 catch (_: Exception) { _importStatus.value = SourceNotice(tr("删除漫画源失败"), failed = true); return@launch }
             }
             sourceManager.unregisterSource(id)
+        }
+    }
+
+    // ── Breeze 源仓库：单项下载 / 删除 ────────────────────────────────────────
+
+    private val _breezeDownloadedKeys = MutableStateFlow<Set<String>>(
+        ImportedComicSources.records(getApplication()).mapNotNull { it.pinnedKey ?: it.key }.toSet()
+    )
+    val breezeDownloadedKeys: StateFlow<Set<String>> = _breezeDownloadedKeys.asStateFlow()
+
+    private val _breezeBusyKeys = MutableStateFlow<Set<String>>(emptySet())
+    val breezeBusyKeys: StateFlow<Set<String>> = _breezeBusyKeys.asStateFlow()
+
+    private val _breezeStatusText = MutableStateFlow("")
+    val breezeStatusText: StateFlow<String> = _breezeStatusText.asStateFlow()
+
+    private val _breezeCloudPlugins = MutableStateFlow<List<BreezeSourceApi.BreezeCloudPlugin>>(emptyList())
+    val breezeCloudPlugins: StateFlow<List<BreezeSourceApi.BreezeCloudPlugin>> = _breezeCloudPlugins.asStateFlow()
+
+    fun refreshBreezeCatalog() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _breezeStatusText.value = tr("正在刷新 Breeze 目录…")
+            BreezeSourceApi.fetchPlugins().fold(
+                onSuccess = { list ->
+                    _breezeCloudPlugins.value = list
+                    _breezeStatusText.value = if (list.isEmpty()) tr("目录为空") else tr("已获取 %d 个插件").format(list.size)
+                },
+                onFailure = { e ->
+                    _breezeStatusText.value = tr("目录暂不可用：%s").format(e.message ?: "网络错误")
+                },
+            )
+        }
+    }
+
+    fun downloadBreezeSource(entry: BreezeRepoEntry) {
+        val key = entry.scriptKey
+        if (key in _breezeBusyKeys.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _breezeBusyKeys.update { it + key }
+            _breezeStatusText.value = tr("正在下载 %s…").format(entry.name)
+            try {
+                BreezeSourceApi.install(getApplication(), key, sourceManager) { _breezeStatusText.value = it }.getOrThrow()
+                _breezeDownloadedKeys.update { it + key }
+                _breezeStatusText.value = tr("%s 已下载并启用").format(entry.name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _breezeStatusText.value = tr("下载 %s 失败：%s").format(entry.name, e.message ?: "未知错误")
+            } finally {
+                _breezeBusyKeys.update { it - key }
+            }
+        }
+    }
+
+    fun deleteBreezeSource(entry: BreezeRepoEntry) {
+        val key = entry.scriptKey
+        if (key in _breezeBusyKeys.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _breezeBusyKeys.update { it + key }
+            _breezeStatusText.value = tr("正在删除 %s…").format(entry.name)
+            try {
+                BreezeSourceApi.delete(getApplication(), key, sourceManager).getOrThrow()
+                _breezeDownloadedKeys.update { it - key }
+                // 删除用户下载版后恢复内置基线（对齐 Breeze 清理后回到初始状态）
+                refreshJsSources()
+                _breezeStatusText.value = tr("%s 已删除").format(entry.name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _breezeStatusText.value = tr("删除 %s 失败：%s").format(entry.name, e.message ?: "未知错误")
+            } finally {
+                _breezeBusyKeys.update { it - key }
+            }
         }
     }
 

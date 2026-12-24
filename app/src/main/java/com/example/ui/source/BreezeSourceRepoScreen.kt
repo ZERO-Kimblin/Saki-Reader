@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.example.i18n.tr
 import com.example.source.BookSource
 import com.example.source.SourceViewModel
+import com.example.source.js.BreezeSourceApi
 import com.example.source.js.JsComicSource
 import com.example.ui.components.AppSwitch
 import com.example.ui.components.SourceAvatar
@@ -49,24 +49,28 @@ data class BreezeRepoEntry(
     val name: String,
     val description: String,
     val badge: String,
+    /** 对应 Breeze 官方插件仓库（用于匹配 plugins_data.json 的版本信息）。 */
+    val repoHint: String,
+    /** 用于独立下载/更新/删除的兼容书源脚本标识。 */
+    val scriptKey: String,
 )
 
 val BREEZE_REPO_ENTRIES: List<BreezeRepoEntry> = listOf(
-    BreezeRepoEntry("jm", "js_jm", "禁漫天堂", "云端收藏夹双向同步 · 登录后可读账号收藏与章节", "Breeze 插件 · 官方源"),
-    BreezeRepoEntry("copy_manga", "js_copy_manga", "拷贝漫画", "云端收藏同步 · 自动线路", "Breeze 插件 · 官方源"),
-    BreezeRepoEntry("copy_manga_multi_accounts", "js_copy_manga_multi_accounts", "拷贝漫画（多账号）", "多账号轮换，单账号受限时可用", "Breeze 插件 · 官方源"),
-    BreezeRepoEntry("goda", "js_goda", "GoDa 漫画", "与 Breeze 插件同源的站点适配", "官方源"),
-    BreezeRepoEntry("zaimanhua", "zaimanhua", "再漫画", "已按 Breeze 协议本地移植，离线内置脚本", "本地移植"),
-    BreezeRepoEntry("noyacg", "noyacg", "NoyAcg", "已按 Breeze 协议本地移植，需登录账号", "本地移植"),
-    BreezeRepoEntry("lightnovel", "lightnovel", "轻书架", "lightnovel.love 在线阅读源，需邮箱账号登录", "新增源"),
+    BreezeRepoEntry("jm", "js_jm", "禁漫天堂", "云端收藏夹双向同步 · 登录后可读账号收藏与章节", "Breeze 插件 · 官方源", "deretame/Breeze-plugin-JmComic", "jm"),
+    BreezeRepoEntry("copy_manga", "js_copy_manga", "拷贝漫画", "云端收藏同步 · 多线路自动切换（210 限流自动换线）", "Breeze 插件 · 官方源", "deretame/Breeze-plugin-copyComic", "copy_manga"),
+    BreezeRepoEntry("copy_manga_multi_accounts", "js_copy_manga_multi_accounts", "拷贝漫画（多账号）", "多账号轮换，单账号受限时可用", "Breeze 插件 · 官方源", "k623615746/Breeze-plugin-copy4000", "copy_manga_multi_accounts"),
+    BreezeRepoEntry("goda", "js_goda", "G站漫画", "与 Breeze 插件同源的站点适配", "Breeze 插件 · 官方源", "deretame/Breeze-plugin-godamh", "goda"),
+    BreezeRepoEntry("zaimanhua", "js_zaimanhua", "再漫画", "云端收藏同步 · 账号登录后可读收藏与 VIP 章节", "Breeze 插件 · 本地移植", "deretame/Breeze-plugin-zaiManHuan", "zaimanhua"),
+    BreezeRepoEntry("noyacg", "js_noyacg", "NoyAcg", "云端收藏同步 · Cookie 会话登录", "Breeze 插件 · 本地移植", "deretame/Breeze-plugin-NoyAcg", "noyacg"),
+    BreezeRepoEntry("xipi", "js_xipi", "嬉皮漫画", "嬉皮漫畫（hipmh.com）公开目录与章节阅读", "Breeze 插件 · 本地移植", "Rico957/Breeze-plugin-hipmh", "xipi"),
 )
 
 /** Breeze 源仓库收录的本地书源 id 集合（用于入口卡显示数量）。 */
 val BREEZE_SOURCE_IDS: Set<String> = BREEZE_REPO_ENTRIES.map { it.sourceId }.toSet()
 
 /**
- * Breeze 源仓库二级页面：展示每个 Breeze 相关书源的说明、安装/启用状态、测速结果，
- * 并提供启用开关与登录入口。替换了原先书源管理页上的 Z-Library 磁贴。
+ * Breeze 源仓库二级页面：展示每个 Breeze 来源的启用状态、云端插件版本、测速结果，
+ * 并提供独立「下载」（安装/更新）与「删除」（移除脚本并清理配置/缓存/登录态）以及登录入口。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,9 +78,16 @@ fun BreezeSourceRepoScreen(
     sources: List<BookSource>,
     enabledStates: Map<String, Boolean>,
     speedResults: Map<String, SourceViewModel.SourceSpeed>,
+    downloadedKeys: Set<String> = emptySet(),
+    busyKeys: Set<String> = emptySet(),
+    statusText: String = "",
+    cloudPlugins: List<BreezeSourceApi.BreezeCloudPlugin> = emptyList(),
     onBack: () -> Unit,
     onToggleEnable: (BookSource, Boolean) -> Unit,
     onOpenLogin: (BookSource) -> Unit,
+    onDownload: (BreezeRepoEntry) -> Unit,
+    onDelete: (BreezeRepoEntry) -> Unit,
+    onRefreshCatalog: () -> Unit,
 ) {
     val byId = sources.associateBy { it.id }
     Scaffold(
@@ -129,25 +140,38 @@ fun BreezeSourceRepoScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        tr("开启后即可在书库中搜索、阅读并参与云端收藏夹同步；测速结果与书源管理页实时同步。"),
+                        tr("每项可单独下载/更新或删除；下载会拉取最新兼容脚本并启用，删除会同时清除该源的配置与登录态。"),
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                     )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val catalogText = if (cloudPlugins.isEmpty()) tr("刷新云端插件目录") else
+                            tr("Breeze 官方目录：%d 个插件").format(cloudPlugins.size)
+                        WenkuPillButton(text = catalogText, onClick = onRefreshCatalog, primary = false)
+                        if (statusText.isNotBlank()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(statusText, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 }
             }
 
             BREEZE_REPO_ENTRIES.forEach { entry ->
                 val source = byId[entry.sourceId]
                 val installed = source != null
+                val downloaded = entry.scriptKey in downloadedKeys
+                val busy = entry.scriptKey in busyKeys
                 val enabled = installed && (enabledStates[entry.sourceId] ?: true)
                 val speed = speedResults[entry.sourceId]
                 val js = source as? JsComicSource
                 val needsLogin = installed && (
                     source!!.capabilities.requiresLogin ||
                         (js?.supportsImportedLogin == true) ||
-                        source.id in setOf("js_mycomic", "js_bilimanga", "xbookcn", "alicesw", "noyacg", "lightnovel")
+                        source.id in setOf("js_mycomic", "js_bilimanga", "xbookcn", "alicesw", "js_noyacg", "js_zaimanhua")
                     )
+                val cloudPlugin = BreezeSourceApi.matchPlugin(cloudPlugins, entry.repoHint, entry.name)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -155,69 +179,82 @@ fun BreezeSourceRepoScreen(
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                         .padding(14.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (installed) {
-                            SourceAvatar(sourceId = source.id, sourceName = source.name, size = 40.dp)
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(entry.name.take(1), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = entry.name,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                if (speed != null) SourceSpeedBadge(speed)
-                                if (!installed) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = tr("未安装"),
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = entry.description,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = entry.badge,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.primary,
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (installed) {
+                                SourceAvatar(sourceId = source.id, sourceName = source.name, size = 40.dp)
+                            } else {
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                                if (installed) {
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(entry.name.take(1), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = entry.sourceId,
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                        text = entry.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
+                                    Spacer(Modifier.width(6.dp))
+                                    if (speed != null) SourceSpeedBadge(speed)
+                                    if (!installed) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = tr("未安装"),
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = entry.description,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = entry.badge,
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                    if (cloudPlugin != null) {
+                                        Text(
+                                            text = "Breeze v${cloudPlugin.version}",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                        )
+                                    }
+                                    if (downloaded) {
+                                        Text(
+                                            text = tr("已下载"),
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                 }
                             }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             if (installed) {
                                 AppSwitch(
                                     checked = enabled,
@@ -228,13 +265,31 @@ fun BreezeSourceRepoScreen(
                                     padding = 3,
                                 )
                             }
+                            Spacer(Modifier.weight(1f))
                             if (installed && needsLogin && enabled) {
                                 WenkuPillButton(
                                     text = tr("登录"),
                                     onClick = { onOpenLogin(source!!) },
                                     primary = false,
+                                    enabled = !busy,
                                 )
                             }
+                            WenkuPillButton(
+                                text = when {
+                                    busy -> tr("处理中…")
+                                    downloaded -> tr("更新")
+                                    else -> tr("下载")
+                                },
+                                onClick = { onDownload(entry) },
+                                primary = !installed,
+                                enabled = !busy,
+                            )
+                            WenkuPillButton(
+                                text = tr("删除"),
+                                onClick = { onDelete(entry) },
+                                primary = false,
+                                enabled = !busy && (installed || downloaded),
+                            )
                         }
                     }
                 }
@@ -242,7 +297,7 @@ fun BreezeSourceRepoScreen(
 
             Spacer(Modifier.height(6.dp))
             Text(
-                tr("提示：云端收藏里的作品会按禁漫 / 拷贝漫源的本地书源打开，请保持对应书源为启用状态。"),
+                tr("提示：云端收藏里的作品会按对应软件的本地书源打开，请保持书源为启用状态并登录同名账号。"),
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),

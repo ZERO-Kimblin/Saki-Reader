@@ -38,16 +38,19 @@ internal object ImportedComicSources {
         val script: String,
         val hasAccount: Boolean,
         val hasSearch: Boolean,
+        /** 仓库直装时可固定运行时 key，使下载版与内置源共用 id / 登录态 / 云端收藏映射。 */
+        val pinnedKey: String? = null,
     ) {
-        val runtimeKey: String get() {
+        val runtimeKey: String get() = pinnedKey ?: run {
             val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
-            return "import_" + hash.take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
+            "import_" + hash.take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
         }
         val id: String get() = "js_$runtimeKey"
 
         fun record() = JSONObject().put("key", key).put("name", name).put("version", version)
             .put("className", className).put("hasAccount", hasAccount).put("hasSearch", hasSearch)
             .put("script", script).put("userImported", true)
+            .apply { if (pinnedKey != null) put("pinnedKey", pinnedKey) }
 
         fun source(context: Context) = JsComicSource(
             context.applicationContext, runtimeKey, name, version, script,
@@ -122,7 +125,11 @@ internal object ImportedComicSources {
         }
         require(classPattern.matches(className) && version.length in 1..64 && script.isNotBlank() &&
             script.toByteArray().size <= MAX_SCRIPT_BYTES) { tr("书源脚本无效") }
-        return Definition(key, name, version, className, script, record.optBoolean("hasAccount"), record.optBoolean("hasSearch", true))
+        return Definition(
+            key, name, version, className, script,
+            record.optBoolean("hasAccount"), record.optBoolean("hasSearch", true),
+            record.optString("pinnedKey").takeIf { it.isNotBlank() },
+        )
     }
 
     private fun dir(context: Context) = File(context.filesDir, "imported_comic_sources")
@@ -181,9 +188,10 @@ internal object ImportedComicSources {
     }
 
     fun remove(context: Context, id: String) = synchronized(installLock) {
-        require(isImportedId(id))
-        file(context, id).delete()
-        check(!file(context, id).baseFile.exists()) { tr("删除漫画源失败") }
+        val target = file(context, id)
+        require(target.baseFile.exists()) { tr("未找到已下载的漫画源") }
+        target.delete()
+        check(!target.baseFile.exists()) { tr("删除漫画源失败") }
     }
 
     // Only literal metadata is needed during preview. The script's body runs when the installed source is used.

@@ -1,6 +1,7 @@
 package com.example.cloudsync.api
 
 import com.example.cloudsync.data.CloudSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -38,9 +39,12 @@ class CopyCloudApi(
         private const val DEFAULT_API_BASE = "https://api.mangacopy.com/api/v3"
         private val API_BASES = listOf(
             "https://api.mangacopy.com/api/v3",
+            "https://api.copy2000.online/api/v3",
+            "https://api.copy202601.com/api/v3",
+            "https://api.2026copy.com/api/v3",
+            "https://api.copy-manga.com/api/v3",
             "https://mapi.copy20.com/api/v3",
             "https://mapi.copy2000.site/api/v3",
-            "https://api.2026copy.com/api/v3",
         )
         private const val SALT = "1729"
         const val DEFAULT_FOLDER_ID = "__default__"
@@ -82,37 +86,61 @@ class CopyCloudApi(
         auth: Boolean = false,
         appHeaders: Boolean = false,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val urlBuilder = okhttp3.HttpUrl.Builder()
-            .scheme("https")
-            .host(apiBase.removePrefix("https://").removePrefix("http://"))
-            .addPathSegments(path.trimStart('/'))
-        params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
-        val url = urlBuilder.build().toString()
+        val orderedBases = (listOf(apiBase) + API_BASES).distinct()
+        var lastError: Exception? = null
+        for (base in orderedBases) {
+            val urlBuilder = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host(base.removePrefix("https://").removePrefix("http://"))
+                .addPathSegments(path.trimStart('/'))
+            params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
+            val url = urlBuilder.build().toString()
 
-        val baseHeaders = if (appHeaders) APP_HEADERS else WEB_HEADERS
-        val builder = Request.Builder().url(url)
-        baseHeaders.forEach { (k, v) -> builder.header(k, v) }
-        if (auth && token.isNotBlank()) builder.header("authorization", "Token $token")
+            val baseHeaders = if (appHeaders) APP_HEADERS else WEB_HEADERS
+            val builder = Request.Builder().url(url)
+            baseHeaders.forEach { (k, v) -> builder.header(k, v) }
+            if (auth && token.isNotBlank()) builder.header("authorization", "Token $token")
 
-        val formBody = if (form.isEmpty()) null else FormBody.Builder().apply {
-            form.forEach { (k, v) -> add(k, v) }
-        }.build()
-        builder.method(method, formBody)
+            val formBody = if (form.isEmpty()) null else FormBody.Builder().apply {
+                form.forEach { (k, v) -> add(k, v) }
+            }.build()
+            builder.method(method, formBody)
 
-        val response = client.newCall(builder.build()).execute()
-        val body = response.body?.string().orEmpty()
-        if (!response.isSuccessful) throw CloudApiError.Network("服务器响应异常 (${response.code})")
-        val json = runCatching { JSONObject(body) }
-            .getOrElse { throw CloudApiError.Parse("响应解析失败") }
-        val code = json.optInt("code", 0)
-        val msg = json.optString("message", "")
-        if (code != 200) {
-            if (code == 401 || msg.contains("登录", ignoreCase = true) || msg.contains("token", ignoreCase = true)) {
-                throw CloudApiError.Unauthorized("登录已失效，请重新登录")
+            try {
+                val response = client.newCall(builder.build()).execute()
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    lastError = CloudApiError.Network("服务器响应异常 (${response.code})")
+                    continue
+                }
+                val json = runCatching { JSONObject(body) }
+                    .getOrElse { throw CloudApiError.Parse("响应解析失败") }
+                val code = json.optInt("code", 0)
+                val msg = json.optString("message", "")
+                if (code == 210) {
+                    // 单线路限流：立即换线路重试，不阻塞等待
+                    lastError = CloudApiError.Business(msg.ifBlank { "请求过于频繁 (code=210)" }, 210)
+                    continue
+                }
+                if (code != 200) {
+                    if (code == 401 || msg.contains("登录", ignoreCase = true) || msg.contains("token", ignoreCase = true)) {
+                        throw CloudApiError.Unauthorized("登录已失效，请重新登录")
+                    }
+                    throw CloudApiError.Business(msg.ifBlank { "请求失败 (code=$code)" }, code)
+                }
+                apiBase = base
+                return@withContext json
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: CloudApiError.Unauthorized) {
+                throw e
+            } catch (e: CloudApiError.Parse) {
+                lastError = e
+            } catch (e: Exception) {
+                lastError = CloudApiError.Network(e.message ?: "网络请求失败", e)
             }
-            throw CloudApiError.Business(msg.ifBlank { "请求失败 (code=$code)" }, code)
         }
-        json
+        throw lastError ?: CloudApiError.Network("所有拷贝漫画线路均不可用")
     }
 
     override suspend fun login(username: String, password: String): Result<LoginResult> = runCatching {
@@ -135,8 +163,8 @@ class CopyCloudApi(
         this.username = username
         LoginResult(
             username = username,
-            displayName = results.optString("nickname").ifBlank { results.optString("username") },
-            avatarUrl = results.optString("avatar").takeIf { it.isNotBlank() },
+            displayName = results?.optString("nickname").orEmpty().ifBlank { results?.optString("username").orEmpty() },
+            avatarUrl = results?.optString("avatar")?.takeIf { it.isNotBlank() },
             credentials = mapOf(
                 "username" to username,
                 "password" to password,

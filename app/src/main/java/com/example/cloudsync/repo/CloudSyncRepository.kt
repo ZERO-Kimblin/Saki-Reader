@@ -4,7 +4,9 @@ import com.example.cloudsync.api.CloudApiError
 import com.example.cloudsync.api.CloudSourceApi
 import com.example.cloudsync.api.CopyCloudApi
 import com.example.cloudsync.api.JmCloudApi
+import com.example.cloudsync.api.NoyAcgCloudApi
 import com.example.cloudsync.api.RemoteFavorite
+import com.example.cloudsync.api.ZaimanhuaCloudApi
 import com.example.cloudsync.api.RemoteFolder
 import com.example.cloudsync.data.CloudAccountEntity
 import com.example.cloudsync.data.CloudCredentialStore
@@ -42,8 +44,8 @@ class CloudSyncRepository(
     private val apis: Map<CloudSource, CloudSourceApi> = mapOf(
         CloudSource.JM to JmCloudApi(),
         CloudSource.COPY to CopyCloudApi(),
-        CloudSource.ZAIMANHUA to com.example.cloudsync.api.UnsupportedCloudApi(CloudSource.ZAIMANHUA),
-        CloudSource.NOYACG to com.example.cloudsync.api.UnsupportedCloudApi(CloudSource.NOYACG),
+        CloudSource.ZAIMANHUA to ZaimanhuaCloudApi(),
+        CloudSource.NOYACG to NoyAcgCloudApi(),
     )
 
     fun api(source: CloudSource): CloudSourceApi = apis.getValue(source)

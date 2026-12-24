@@ -331,6 +331,10 @@ fun SourceManagementScreen(
     }
     var sortBySpeed by rememberSaveable { mutableStateOf(false) }
     var showBreezeRepo by rememberSaveable { mutableStateOf(false) }
+    val breezeDownloadedKeys by viewModel.breezeDownloadedKeys.collectAsStateWithLifecycle()
+    val breezeBusyKeys by viewModel.breezeBusyKeys.collectAsStateWithLifecycle()
+    val breezeStatusText by viewModel.breezeStatusText.collectAsStateWithLifecycle()
+    val breezeCloudPlugins by viewModel.breezeCloudPlugins.collectAsStateWithLifecycle()
     var showYioveRepo by rememberSaveable { mutableStateOf(false) }
 
     var showPasteDialog by remember { mutableStateOf(false) }
@@ -429,11 +433,18 @@ fun SourceManagementScreen(
             sources = allSources,
             enabledStates = enabledStates,
             speedResults = speedResults,
+            downloadedKeys = breezeDownloadedKeys,
+            busyKeys = breezeBusyKeys,
+            statusText = breezeStatusText,
+            cloudPlugins = breezeCloudPlugins,
             onBack = { showBreezeRepo = false },
             onToggleEnable = { source, enabled ->
                 if (enabled) viewModel.enableSource(source.id) else viewModel.disableSource(source.id)
             },
             onOpenLogin = { source -> loginSource = source; showBreezeRepo = false },
+            onDownload = { entry -> viewModel.downloadBreezeSource(entry) },
+            onDelete = { entry -> viewModel.deleteBreezeSource(entry) },
+            onRefreshCatalog = { viewModel.refreshBreezeCatalog() },
         )
         return
     }

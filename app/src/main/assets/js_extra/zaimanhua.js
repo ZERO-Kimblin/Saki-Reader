@@ -24,8 +24,9 @@ class Zaimanhua extends ComicSource {
         return this._clientId;
     }
 
-    headers() {
-        return {
+    headers(extra) {
+        const token = this.loadData("token");
+        const h = {
             "User-Agent": this._ua,
             "Accept": "application/json",
             "Platform": "android",
@@ -34,6 +35,17 @@ class Zaimanhua extends ComicSource {
             "BuildNumber": "1502277",
             "Channel": "101_01_01_000"
         };
+        if (token) h["Authorization"] = "Bearer " + token;
+        if (extra) Object.keys(extra).forEach(k => { h[k] = extra[k]; });
+        return h;
+    }
+
+    form(obj) {
+        return Object.keys(obj).map(k => encodeURIComponent(k) + "=" + encodeURIComponent(String(obj[k]))).join("&");
+    }
+
+    md5Hex(text) {
+        return Convert.hexEncode(Convert.md5(Convert.encodeUtf8(String(text || ""))));
     }
 
     apiUrl(path, biz) {
@@ -175,5 +187,63 @@ class Zaimanhua extends ComicSource {
                 "Referer": "https://www.zaimanhua.com/"
             }
         })
+    };
+
+    account = {
+        login: async (account, pwd) => {
+            const qs = this.form({
+                platform: "android",
+                timestamp: String(Math.floor(Date.now() / 1000)),
+                _v: "2.3.7",
+                _c: "101_01_01_000"
+            });
+            const res = await Network.post(
+                "https://account-api.zaimanhua.com/v1/login/passwd?" + qs,
+                this.headers({ "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" }),
+                this.form({ username: account, passwd: this.md5Hex(pwd) })
+            );
+            if (res.status < 200 || res.status >= 300) throw new Error("再漫画登录失败（HTTP " + res.status + "）");
+            let json = {};
+            try { json = JSON.parse(res.body || "{}"); } catch (e) {}
+            if (Number(json.errno) !== 0) throw new Error(String(json.errmsg || "再漫画登录失败"));
+            const user = (json.data && json.data.user) || json.data || {};
+            const token = String(user.token || "").trim();
+            if (!token) throw new Error("登录成功但未返回 token");
+            this.saveData("token", token);
+            this._clientId = "";
+            return "ok";
+        },
+        logout: async () => {
+            this.deleteData("token");
+            return "ok";
+        }
+    };
+
+    favorites = {
+        multiFolder: false,
+        addOrDelFavorite: async (comicId, folderId, isAdding) => {
+            const id = this.idOf(comicId);
+            if (!id) throw new Error("作品 ID 无效");
+            await this.api(isAdding ? "/comic/sub/add" : "/comic/sub/del", { comic_id: id, source: "1" });
+            return "ok";
+        },
+        loadComics: async (page, folder) => {
+            page = Math.max(1, Number(page) || 1);
+            const data = await this.api("/comic/sub/list", { page: page, size: 30 });
+            const node = data && typeof data === "object" ? data : {};
+            const list = Array.isArray(node.subList) ? node.subList : (Array.isArray(node.list) ? node.list : []);
+            const comics = list.map(it => {
+                const rawId = String(it.id == null ? (it.comic_id == null ? it.comicId : it.comic_id) : it.id).trim();
+                const id = this.idOf(rawId);
+                if (!id || /^N_/i.test(rawId)) return null;
+                return new Comic({
+                    id: id,
+                    title: String(it.title || it.name || ("漫画 " + id)).trim(),
+                    cover: String(it.coverUrl || it.cover || it.cover_url || "").trim()
+                });
+            }).filter(Boolean);
+            const total = Number(node.total || 0);
+            return { comics: comics, maxPage: Math.max(1, Math.ceil(total / 30)) };
+        }
     };
 }

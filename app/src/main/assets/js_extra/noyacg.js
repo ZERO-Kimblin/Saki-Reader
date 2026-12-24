@@ -192,4 +192,56 @@ class NoyAcg extends ComicSource {
             return "ok";
         }
     };
+
+    favorites = {
+        multiFolder: false,
+        _isFavorited: async (bid) => {
+            for (let page = 1; page <= 10; page++) {
+                const json = await this.call("POST", "/api/v4/favorites/get",
+                    this.form({ page: page, class: "", filter: "" }));
+                const raw = json.data || {};
+                const list = Array.isArray(raw.data) ? raw.data : (Array.isArray(raw.info) ? raw.info : []);
+                for (let i = 0; i < list.length; i++) {
+                    const it = list[i] || {};
+                    const id = String(it.Bid == null ?
+                        (it.bid == null ? (it.id == null ? it.book_id : it.id) : it.bid) : it.Bid).trim();
+                    if (id === bid) return true;
+                }
+                const total = Number(raw.count || list.length);
+                if (list.length === 0 || page * 20 >= total) break;
+            }
+            return false;
+        },
+        addOrDelFavorite: async (comicId, folderId, isAdding) => {
+            const bid = String(comicId || "").trim();
+            if (!bid) throw new Error("作品 ID 无效");
+            const current = await this.favorites._isFavorited(bid);
+            if (current !== Boolean(isAdding)) {
+                await this.call("POST", "/api/v4/favorites/toggle", this.form({ bid: bid }));
+            }
+            return "ok";
+        },
+        loadComics: async (page, folder) => {
+            page = Math.max(1, Number(page) || 1);
+            const json = await this.call("POST", "/api/v4/favorites/get",
+                this.form({ page: page, class: "", filter: "" }));
+            const raw = json.data || {};
+            const list = Array.isArray(raw.data) ? raw.data : (Array.isArray(raw.info) ? raw.info : []);
+            const baseImg = this.domain().img;
+            const comics = list.map(it => {
+                const bid = String(it.Bid == null ?
+                    (it.bid == null ? (it.id == null ? it.book_id : it.id) : it.bid) : it.Bid).trim();
+                if (!bid) return null;
+                const title = String(it.Bookname == null ?
+                    (it.bookname == null ? (it.name == null ? it.title : it.name) : it.bookname) : it.Bookname).trim() || ("漫画 " + bid);
+                return new Comic({
+                    id: bid,
+                    title: title,
+                    cover: baseImg + "/" + bid + "/m1.webp"
+                });
+            }).filter(Boolean);
+            const total = Number(raw.count || list.length);
+            return { comics: comics, maxPage: Math.max(1, Math.ceil(total / 20)) };
+        }
+    };
 }

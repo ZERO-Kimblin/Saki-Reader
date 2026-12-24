@@ -167,7 +167,7 @@ object JsSourceRepo {
 
     /** 需要账号的源（picacg 账密、爱看漫匿名可搜但部分功能需登录、vomic 免费注册后可读）。
      *  MYCOMIC／嗶哩漫畫的站点验证由用户在浏览器完成，不属于账号登录。 */
-    val LOGIN_KEYS = setOf("picacg", "ikmmh", "vomic", "noyacg")
+    val LOGIN_KEYS = setOf("picacg", "ikmmh", "vomic", "noyacg", "zaimanhua")
 
     /** 与 App 内置源重复、同 key 多账号、或需要用户自建服务器的源。 */
     private val EXCLUDED_KEYS = setOf(
@@ -1209,7 +1209,95 @@ function __sakiChapterJson(doc, html) {
         if (!originReady && this.loadSetting('refreshDomainsOnStart')) await this.refreshDomains(false)
         """.trimIndent()
     )
-    private fun patchScript(key: String, script: String): String = patchDiscoverSource(key, when (key) {
+    /**
+     * 拷贝漫画章节取图遇到 HTTP 210（站点限流："Expected available in N seconds"）时，
+     * 上游脚本会在同一域名上死等 40 秒并连续重试 5 次，仍然 210 就抛出
+     * "Invalid status code: 210" / "章节中没找到图片"。
+     *
+     * 210 往往是**单线路/单账号**限流，而不是全站不可用：按顺序切换候选线路、
+     * 立刻换域名重试（不阻塞 40 秒），成功后把可用域名持久化到 _api_url，
+     * 仅在全部线路都限流时才做一次有上限的等待并重试。
+     */
+    private fun patchCopyMangaLoadEp(script: String): String {
+        val start = script.indexOf("loadEp: async (comicId, epId) => {")
+        if (start < 0) return script
+        val end = script.indexOf("\n        },", start)
+        if (end <= start) return script
+        val replacement = """
+        loadEp: async (comicId, epId) => {
+            const hosts = [];
+            const pushHost = (h) => {
+                if (!h) return;
+                const s = String(h).trim().replace(/\/+$/, "");
+                if (/^https?:\/\//.test(s) && !hosts.includes(s)) hosts.push(s);
+            };
+            pushHost(this.loadData("_api_url"));
+            try { pushHost(this.apiUrl); } catch (_) {}
+            for (const h of ["api.copy202601.com", "api.copy2000.online", "api.2026copy.com", "api.mangacopy.com", "api.copy-manga.com"]) {
+                pushHost("https://" + h);
+            }
+            let lastErr = null;
+            let waitMs = 0;
+            for (let round = 0; round < 2; round++) {
+                for (let i = 0; i < hosts.length; i++) {
+                    const host = hosts[i];
+                    try {
+                        const reqId = await this.getReqID();
+                        const res = await this.networkGet(
+                            host + "/api/v3/comic/" + comicId + "/chapter2/" + epId + "?in_mainland=true&request_id=" + reqId,
+                            { ...this.headers }
+                        );
+                        if (res.status === 210) {
+                            let wait = 40000;
+                            try {
+                                const m = String(res.body || "").match(/(\d+)\s*seconds/);
+                                if (m) wait = Math.min(parseInt(m[1], 10) * 1000, 12000);
+                            } catch (_) {}
+                            waitMs = Math.max(waitMs, wait);
+                            lastErr = "Invalid status code: 210";
+                            continue;
+                        }
+                        if (res.status !== 200) {
+                            lastErr = "Invalid status code: " + res.status;
+                            continue;
+                        }
+                        const data = JSON.parse(res.body);
+                        const chapter = data && data.results && data.results.chapter;
+                        const contents = chapter && chapter.contents;
+                        const orders = chapter && chapter.words;
+                        if (!Array.isArray(contents) || !contents.length) {
+                            lastErr = "章节中没找到图片";
+                            continue;
+                        }
+                        const urls = contents.map((e) => e && e.url).filter(Boolean);
+                        const hd = urls.map((url) =>
+                            String(url).replace(/([./])c\d+x\.[a-zA-Z]+$/, "${'$'}1c" + this.imageQuality + "x.webp")
+                        );
+                        const images = new Array(hd.length).fill("");
+                        for (let k = 0; k < hd.length; k++) {
+                            const pos = Array.isArray(orders) ? Number(orders[k]) : k;
+                            images[Number.isFinite(pos) && pos >= 0 && pos < images.length ? pos : k] = hd[k];
+                        }
+                        if (images.some((u) => u)) {
+                            this.saveData("_api_url", host);
+                            try { this.settings.base_url = host.replace(/^https:\/\//, ""); } catch (_) {}
+                            return { images: images };
+                        }
+                        lastErr = "章节中没找到图片";
+                    } catch (e) {
+                        lastErr = e;
+                    }
+                }
+                if (round === 0 && waitMs > 0) {
+                    await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 8000)));
+                }
+            }
+            throw lastErr || "章节中没找到图片";
+        """
+        return script.substring(0, start) + replacement + script.substring(end)
+    }
+
+    internal fun patchScript(key: String, script: String): String = patchDiscoverSource(key, when (key) {
         "hot_manga" -> HotMangaPublicCompatibility.patch(script)
         // 漫蛙吧 API 域名迁移（mwuu.cc 301 → manwaxu.cc），2026-09-26 实测
         "manwaba" -> script.replace("https://mwuu.cc", "https://manwaxu.cc")
@@ -1771,8 +1859,9 @@ function __sakiChapterJson(doc, html) {
                     }
                 }
             }
-            if (key == "copy_manga_multi_accounts") preserveCopyMultiPagination(preserveCopyMultiDetailStatus(restrictCopyMultiPublicNegotiation(patched)))
-            else ManagedCopyMangaSearchRows.patch(patched)
+            val withHostFallback = patchCopyMangaLoadEp(patched)
+            if (key == "copy_manga_multi_accounts") preserveCopyMultiPagination(preserveCopyMultiDetailStatus(restrictCopyMultiPublicNegotiation(withHostFallback)))
+            else ManagedCopyMangaSearchRows.patch(withHostFallback)
         }
         "jm" -> patchJm(script)
         "nhentai" -> script.replace(
