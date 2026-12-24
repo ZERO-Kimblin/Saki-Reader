@@ -424,6 +424,7 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
         val more = if (append) _state.value.more.toMutableSet() else mutableSetOf()
         val cachedRows = _state.value.entries
         var rows = cachedRows
+        val sourceRows = mutableMapOf<String, List<DiscoverEntry>>()
         repeat(targets.size) {
             val (id, page, result) = completed.receive()
             val receivedAt = System.currentTimeMillis()
@@ -441,7 +442,8 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
                     val fresh = entries.any { it.book.id !in oldIds }
                     noProgress[id] = if (fresh || !append) 0 else (noProgress[id] ?: 0) + 1
                     if (!append) rows = rows.filterNot { it.book.sourceId == id }
-                    rows = ((if (data.supported) entries else emptyList()) + rows).distinctBy { it.book.sourceId to it.book.id }
+                    val displayEntries = sourceRows[id] ?: entries
+                    rows = ((if (data.supported) displayEntries else emptyList()) + rows).distinctBy { it.book.sourceId to it.book.id }
                         .sortedWith(compareBy<DiscoverEntry> { it.book.sourceId }.thenBy { it.nativeOrder ?: Int.MAX_VALUE })
                     data.catalog?.let { next -> catalogs[id] = next.withDirectory(catalogs[id]) }
                     errors.remove(id)
@@ -451,6 +453,21 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
                     else if (missingDates && oldIds.isEmpty()) notices[id] = tr("该站本页未提供可确认的更新时间")
                     else if (entries.isEmpty() && oldIds.isEmpty() && (!data.hasMore || windowStart != null)) notices[id] = tr("该站当前条件没有作品")
                     else notices.remove(id)
+                    // 发现页可读性过滤：剔除「无法列出章节列表」的作品（源为文字在线阅读源时才验证）。
+                    // 结果写入同一页的 entries 与 notices，避免闪烁；失败/超时不误删。
+                    if (data.supported && entries.isNotEmpty()) {
+                        val ownerSource = sources.firstOrNull { it.id == id }
+                        if (ownerSource != null) {
+                            val filtered = try {
+                                DiscoverReadability.filterReadable(ownerSource, entries)
+                            } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                            if (filtered != null && filtered.size != entries.size) {
+                                val removed = entries.size - filtered.size
+                                sourceRows[id] = filtered
+                                notices[id] = "已过滤 $removed 部无法列出章节列表的作品"
+                            }
+                        }
+                    }
                     val repeatedCursor = data.nextCursor?.let { !cursorHistory.getOrPut(id) { mutableSetOf() }.add(it) } == true
                     cursors[id] = data.nextCursor
                     val stalled = (noProgress[id] ?: 0) >= 2 || repeatedCursor
@@ -462,6 +479,7 @@ class DiscoverViewModel(private val manager: SourceManager, private val store: D
                     if (action == null) websiteActions.remove(id) else websiteActions[id] = action
                     if (!append) rows = (rows + cachedRows.filter { it.book.sourceId == id })
                         .distinctBy { it.book.sourceId to it.book.id }
+                    sourceRows.remove(id)
                 }
             }
             val enriched = _state.value.entries.associateBy { it.book.sourceId to it.book.id }

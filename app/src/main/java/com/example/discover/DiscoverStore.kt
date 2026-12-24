@@ -33,6 +33,10 @@ class DiscoverStore(context: Context, val partition: DiscoverPartition = Discove
         val writes = Array(DiscoverPartition.entries.size) { Mutex() }
         val generations = java.util.concurrent.atomic.AtomicLongArray(DiscoverPartition.entries.size)
         @Volatile private var sharedInstance: DiscoverStore? = null
+        private val partitionInstances = java.util.concurrent.ConcurrentHashMap<String, DiscoverStore>()
+        /** 按分区的单例：预加载（MainActivity）与发现页组合共享同一个 store 实例。 */
+        fun forPartition(context: Context, partition: DiscoverPartition): DiscoverStore =
+            partitionInstances.getOrPut(partition.name) { DiscoverStore(context.applicationContext, partition) }
         /** 屏蔽集合两份分区共用一份（漫画分区 prefs），发现页/搜索/书架读同一来源。 */
         fun sharedStore(context: Context): DiscoverStore =
             sharedInstance ?: synchronized(this) {
@@ -255,7 +259,7 @@ class DiscoverStore(context: Context, val partition: DiscoverPartition = Discove
 @Composable
 fun rememberDiscoverStore(partition: DiscoverPartition = DiscoverPartition.COMIC): Pair<DiscoverStore, Int> {
     val context = LocalContext.current
-    val store = remember(context, partition) { DiscoverStore(context.applicationContext, partition) }
+    val store = remember(context, partition) { DiscoverStore.forPartition(context.applicationContext, partition) }
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(store) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> revision++ }

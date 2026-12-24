@@ -879,6 +879,30 @@ class LibraryViewModel private constructor(
                         }
                         database.favoriteDao().updateSourceHealth(book.sourceId, book.id, true)
                         if (result.data.isEmpty()) _comicChaptersError.value = com.example.i18n.tr("暂无可用章节")
+                        else if (_comicIsTextMode.value) {
+                            // 预加载：在线小说源拿到目录后，提前把前几章正文拉进内存缓存，
+                            // 用户翻到第二章/第三章时直接命中，不再等网络。
+                            val prefetchSource = source
+                            val firstChapters = result.data.take(3).filter { !it.external }
+                            viewModelScope.launch(Dispatchers.IO) {
+                                try {
+                                    kotlinx.coroutines.delay(250)
+                                    for (ch in firstChapters) {
+                                        if (requestSeq != chaptersRequestSeq) break
+                                        if (_novelPages.value.containsKey(ch.id)) continue
+                                        val ahead = runCatching { withTimeoutOrNull(15_000) { prefetchSource.getChapterContent(ch.id) } }.getOrNull()
+                                        if (ahead is SourceResult.Success && requestSeq == chaptersRequestSeq) {
+                                            rememberNovelPage(
+                                                OnlineNovelPage(ch, ahead.data.text, 1, ahead.data.blocks), ch.id
+                                            )
+                                        }
+                                        kotlinx.coroutines.delay(120)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) { /* 预加载失败不影响正常阅读 */ }
+                            }
+                        }
                     }
                     is SourceResult.Error -> {
                         _comicChaptersWebsiteAction.value = (result.exception as? SourceException.NetworkError)?.websiteAction

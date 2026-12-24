@@ -147,11 +147,10 @@ private fun DiscoverPartitionContent(manager: SourceManager, favorites: List<Fav
     onWatchLater: ((SearchBook, Boolean) -> Unit)? = null, watchLaterKeys: Set<String> = emptySet(),
     onToggleNightMode: (() -> Unit)? = null, nightMode: Boolean = com.example.ui.theme.LocalAppDarkTheme.current) {
     val (store, revision) = rememberDiscoverStore(partition)
-    val model: DiscoverViewModel = viewModel(key = "discover_${partition.name}", factory = remember(manager, store) {
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = DiscoverViewModel(manager, store, partition) as T
-        }
-    })
+    // 与 MainActivity 的预加载共用同一实例：首屏到位后预加载的发现数据，切过来时已是加载好的状态。
+    val model: DiscoverViewModel = remember(manager, store, partition) {
+        DiscoverViewModelHolder.of(manager, store, partition)
+    }
     var coverResumeCount by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val paneState by lifecycle.currentStateFlow.collectAsState()

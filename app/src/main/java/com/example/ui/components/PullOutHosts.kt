@@ -132,6 +132,19 @@ internal class PaperOpenAction(private val action: () -> Unit) : () -> Unit {
     override fun invoke() = action()
 }
 
+/**
+ * 记住每个整页目的地的「入口类型」：0=书架 1=发现 2=稍后 3=统计 4=设置。
+ * 关闭整页时据此把主界面切回进入前的标签，做到「从哪里进入，返回后回到哪里」。
+ * 入口在导航前由 [rememberPaperOrigin] 记录，返回后由 [consumePaperOrigin] 取走。
+ */
+private val paperOrigins = java.util.WeakHashMap<NavController, Int>()
+/** 打开整页前调用：记住当前主界面标签，作为返回后的落点。 */
+fun NavController.rememberPaperOrigin(tab: Int) {
+    paperOrigins[this] = tab
+}
+/** 关闭整页时取走入口标签（取一次即清空，避免影响后续导航）。 */
+fun NavController.consumePaperOrigin(): Int? = paperOrigins.remove(this)
+
 /** Full-page presentations retain the caller behind them. Only the destination is deformed;
  * Navigation never animates the outgoing screen or its bottom tabs for this operation.
  */

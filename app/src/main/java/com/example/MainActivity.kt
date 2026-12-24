@@ -19,6 +19,9 @@ import com.example.download.DownloadState
 import com.example.i18n.tr
 
 import com.example.ui.components.openPaperPage
+import com.example.ui.components.rememberPaperOrigin
+import com.example.ui.components.consumePaperOrigin
+import com.example.ui.components.replacePaperPage
 import com.example.discover.discoverUsesNovelDetails
 import com.example.ui.components.paperComposable
 import com.example.ui.wenku.wenkuBlockPointer
@@ -536,6 +539,9 @@ class MainActivity : ComponentActivity() {
                                     (if (hapticsEnabled) androidx.compose.ui.platform.LocalHapticFeedback.current
                                     else com.example.ui.feedback.MutingHapticFeedback),
                             ) {
+                        // 首页设为书架：底部标签顺序 发现(0) / 书架(1) / 稍后(2) / 统计(3) / 设置(4)，
+                        // 冷启动默认落在书架（1）。
+                        var selectedTab by rememberSaveable { mutableIntStateOf(1) }
                         val navController = rememberNavController()
                         // 防重复/空路由导航：快速连点作品时避免多次推栈或对空路由 navigate 崩溃
                         val openWorkDetail: (String) -> Unit = openWorkDetail@{ route ->
@@ -543,6 +549,7 @@ class MainActivity : ComponentActivity() {
                             val now = android.os.SystemClock.elapsedRealtime()
                             if (now - lastDetailNavMs < 400L) return@openWorkDetail
                             lastDetailNavMs = now
+                            navController.rememberPaperOrigin(selectedTab)
                             runCatching { navController.navigate(route) }
                         }
                         // Keep the graph stable when the preference changes or Android restores a task.
@@ -668,11 +675,17 @@ class MainActivity : ComponentActivity() {
                         viewModel.importBooks(uris)
                     }
 
-                    var selectedTab by rememberSaveable { mutableIntStateOf(2) }
                     var requestPrivacySetup by remember { mutableStateOf(false) }
                     DisposableEffect(navController, selectedTab, themeReveal) {
-                        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, _, _ ->
+                        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, _ ->
                             themeReveal.interrupt()
+                            // 从哪里进入，返回后回到哪里：整页（详情/阅读器/设置/书源管理…）关闭、
+                            // 重新露出 home 时，把主界面切回进入前的那个标签。
+                            if (destination?.route == "home") {
+                                navController.consumePaperOrigin()?.let { origin ->
+                                    if (origin in 0..4 && origin != selectedTab) selectedTab = origin
+                                }
+                            }
                         }
                         navController.addOnDestinationChangedListener(listener)
                         onDispose {
@@ -786,11 +799,12 @@ class MainActivity : ComponentActivity() {
                             com.example.discover.DiscoverNovelDetails(discoveredNovel, libraryViewModel,
                                 onOpenCatalog = { book ->
                                     libraryViewModel.openComic(book)
+                                    navController.rememberPaperOrigin(selectedTab)
                                     navController.openPaperPage(libraryViewModel.workRoute())
                                 },
-                                onOpenDownloads = { navController.openPaperPage("downloads") },
+                                onOpenDownloads = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("downloads") },
                                 onDismiss = { discoveredNovel = null }, onRead = { book ->
-                                    viewModel.selectBook(book); navController.openPaperPage("reader/${book.id}")
+                                    viewModel.selectBook(book); navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("reader/${book.id}")
                                 })
                             val books by viewModel.allBooks.collectAsStateWithLifecycle()
                             val visibleShelfBooks by viewModel.visibleBooks.collectAsStateWithLifecycle()
@@ -801,6 +815,16 @@ class MainActivity : ComponentActivity() {
                                挪进各 Tab 内部后，默认 Tab（书架）完全不碰神回。 */
                             val tabBarCollapseState = rememberTabBarCollapseState()
                             val tabFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
+                            // 记录整页入口标签：进入详情/阅读器/设置/书源管理前调用，返回时切回原标签。
+                            val openFromHome: (String) -> Unit = openFromHome@{ route ->
+                                if (route.isBlank()) return@openFromHome
+                                navController.rememberPaperOrigin(selectedTab)
+                                navController.openPaperPage(route)
+                            }
+                            // 系统返回键：非首标签时先回到书架（首标签），再按常规退出。
+                            androidx.activity.compose.BackHandler(enabled = selectedTab != 1) {
+                                runCatching { selectedTab = 1 }
+                            }
                             LaunchedEffect(selectedTab) {
                                 tabFocusManager.clearFocus()
                                 if (selectedTab != 2) shelfSearch.close()
@@ -836,6 +860,20 @@ class MainActivity : ComponentActivity() {
                                     }
                                     libraryViewModel.sourceManager.availableSources.value
                                         .firstOrNull { it.id == id } as? com.example.source.ComicSource
+                                }
+                            }
+                            // 预加载：首屏到位后静默准备「发现」首屏数据，切过去时不再从骨架屏开始。
+                            LaunchedEffect(Unit) {
+                                kotlinx.coroutines.delay(600)
+                                runCatching {
+                                    libraryViewModel.sourcesReady.first { it }
+                                    com.example.discover.DiscoverViewModelHolder.preload(
+                                        libraryViewModel.sourceManager,
+                                        com.example.discover.DiscoverStore.forPartition(
+                                            this@MainActivity, com.example.discover.DiscoverPartition.COMIC
+                                        ),
+                                        com.example.discover.DiscoverPartition.COMIC,
+                                    )
                                 }
                             }
                             val favoriteItems by viewModel.favoriteItems.collectAsStateWithLifecycle()
@@ -1015,17 +1053,18 @@ class MainActivity : ComponentActivity() {
                                                     val provider = libraryViewModel.sourceManager.availableSources.value
                                                         .firstOrNull { it.id == book.sourceId } ?: return@open
                                                     discoverReadJob?.cancel()
+                                                    navController.rememberPaperOrigin(selectedTab)
                                                     if (navController.openPixivArtwork(book)) return@open
                                                     if (provider.discoverUsesNovelDetails) discoveredNovel = book
-                                                    else { libraryViewModel.openComic(book); navController.openPaperPage(libraryViewModel.workRoute()) }
+                                                    else { libraryViewModel.openComic(book); navController.rememberPaperOrigin(selectedTab); navController.openPaperPage(libraryViewModel.workRoute()) }
                                                 },
                                                 onLatest = {},
-                                                onSourceManagement = { navController.openPaperPage("source_management") },
+                                                onSourceManagement = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("source_management") },
                                                 onOpenPixivArtwork = { navController.openPixivArtwork(it) },
                                                 onOpenPixivArtist = { navController.openPixivArtist(it) },
                                                 onSearchKeyword = { keyword ->
                                                     if (keyword.isNotBlank()) {
-                                                        selectedTab = 4
+                                                        navController.rememberPaperOrigin(selectedTab)
                                                         navController.openPaperPage("library_search/" + android.net.Uri.encode(keyword))
                                                     }
                                                 },
@@ -1071,7 +1110,7 @@ class MainActivity : ComponentActivity() {
                                                     selectedTab = 4
                                                 },
                                                 onNavigateToShelf = {
-                                                    selectedTab = 0
+                                                    selectedTab = 1
                                                 },
                                                 onNavigateToStats = {
                                                     selectedTab = 3
@@ -1324,6 +1363,7 @@ class MainActivity : ComponentActivity() {
                                                     extraBottomPadding = settingsBottomInset,
                                                     onAdultSourcesChange = { sourceViewModel.setAdultSourcesEnabled(it) },
                                                 onOpenSourceManager = {
+                                                    navController.rememberPaperOrigin(selectedTab)
                                                     navController.openPaperPage("source_management")
                                                 },
                                                 autoNightModeVal = autoNightMode,
@@ -1333,7 +1373,7 @@ class MainActivity : ComponentActivity() {
                                                 blueLightAlphaVal = blueLightAlpha.value,
                                                 onBlueLightAlphaChange = { viewModel.updateBlueLightAlpha(it) },
 
-                                                onOpenCloudSync = { navController.openPaperPage("cloud_sync") },
+                                                onOpenCloudSync = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("cloud_sync") },
                                 onOpenThemePalette = { navController.openPaperPage("theme_palette") },
                                                 orientationLockVal = orientationLock,
                                                 onOrientationLockChange = { viewModel.updateScreenOrientationLock(it) },
@@ -1451,7 +1491,7 @@ class MainActivity : ComponentActivity() {
                                 blueLightAlphaVal = blueLightAlpha.value,
                                 onBlueLightAlphaChange = { viewModel.updateBlueLightAlpha(it) },
 
-                                onOpenCloudSync = { navController.openPaperPage("cloud_sync") },
+                                onOpenCloudSync = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("cloud_sync") },
                                 onOpenThemePalette = { navController.openPaperPage("theme_palette") },
                                 orientationLockVal = orientationLock,
                                 onOrientationLockChange = { viewModel.updateScreenOrientationLock(it) },
@@ -1747,23 +1787,24 @@ class MainActivity : ComponentActivity() {
                             val sessionId = entry.arguments?.getString(LIBRARY_SESSION_ARGUMENT)
                             val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()
                             com.example.library.LibraryScreen(
-                                                        onOpenDownloads = { navController.openPaperPage("downloads") },
+                                                        onOpenDownloads = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("downloads") },
                                     viewModel = searchViewModel,
                                     onBookImported = { selectedTab = 1 },
-                                    onOpenSourceManagement = { navController.openPaperPage("source_management") },
+                                    onOpenSourceManagement = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("source_management") },
                                     onImportLocalBook = {
                                         fileLauncher.launch(arrayOf("*/*"))
                                     },
                                     favoriteKeys = favoriteKeys,
                                     onToggleFavorite = { book, next -> viewModel.toggleFavorite(book, next) },
                                     onOpenComic = { book ->
+                                        navController.rememberPaperOrigin(selectedTab)
                                         if (!navController.openPixivArtwork(book)) {
                                             searchViewModel.openComic(book)
                                             openWorkDetail(searchViewModel.workRoute(session = sessionId))
                                         }
                                     },
-                                    onOpenPixivArtwork = { navController.openPixivArtwork(it) },
-                                    onOpenPixivArtist = { navController.openPixivArtist(it) },
+                                    onOpenPixivArtwork = { navController.rememberPaperOrigin(selectedTab); navController.openPixivArtwork(it) },
+                                    onOpenPixivArtist = { navController.rememberPaperOrigin(selectedTab); navController.openPixivArtist(it) },
                                     onOpenLocalNovel = { book -> viewModel.selectBook(book); openWorkDetail("reader/${book.id}") },
                                     extraBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
                                     onBack = { navController.dismissPaperPage() },
@@ -1942,7 +1983,7 @@ class MainActivity : ComponentActivity() {
                                         ?.capabilities?.supportDownload != false),
                                 downloadStatus = novelDownloads?.state?.takeUnless { it == DownloadState.Idle }
                                     ?.let { com.example.library.downloadStatusLabel(it) },
-                                onOpenDownloads = { navController.openPaperPage("downloads") },
+                                onOpenDownloads = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("downloads") },
                                 onBack = closeDetail,
                                 onRetry = { comicBook?.let { libraryViewModel.openComic(it) } },
                                 onChapterClick = { chapter ->
@@ -2354,10 +2395,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             com.example.library.LibraryScreen(
-                                onOpenDownloads = { navController.openPaperPage("downloads") },
+                                onOpenDownloads = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("downloads") },
                                 viewModel = libraryViewModel,
                                 onBookImported = { selectedTab = 1; navController.dismissPaperPage() },
-                                onOpenSourceManagement = { navController.openPaperPage("source_management") },
+                                onOpenSourceManagement = { navController.rememberPaperOrigin(selectedTab); navController.openPaperPage("source_management") },
                                 onImportLocalBook = { fileLauncher.launch(arrayOf("*/*")) },
                                 favoriteKeys = viewModel.favoriteKeys.collectAsStateWithLifecycle().value,
                                 onToggleFavorite = { book, next -> viewModel.toggleFavorite(book, next) },
