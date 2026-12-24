@@ -91,6 +91,9 @@ class NoyAcgCloudApi(
         put("User-Agent", "NoyAcg/3.0")
         put("Accept", "application/json, text/plain, */*")
         put("allow-adult", "both")
+        // 显式携带会话 Cookie，切换线路时也不依赖 OkHttp CookieJar 的域名匹配
+        val cookies = cookieJar.header
+        if (cookies.isNotBlank()) put("Cookie", cookies)
         if (form) put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
     }
 
@@ -156,14 +159,56 @@ class NoyAcgCloudApi(
 
     override suspend fun login(username: String, password: String): Result<LoginResult> = runCatching {
         val form = mapOf("user" to username, "pass" to password)
-        val json = request("/api/login", form = form, allowRelogin = false)
-        if (!json.optString("status", "").equals("ok", ignoreCase = true)) {
-            throw CloudApiError.Business(json.optString("message").ifBlank { "登录失败" })
+        // 各线路账号库可能不同（Breeze 里可手动切换 domainGroup），
+        // 登录时逐一尝试三条线路，命中 ok 的线路即为该账号所在线路。
+        var success: JSONObject? = null
+        var failedJson: JSONObject? = null
+        for (offset in DOMAINS.indices) {
+            val idx = (domainIndex + offset) % DOMAINS.size
+            val req = Request.Builder().url(DOMAINS[idx].first + "/api/login")
+            headers(true).forEach { (k, v) -> req.header(k, v) }
+            req.post(FormBody.Builder().add("user", username).add("pass", password).build())
+            try {
+                val response = withContext(Dispatchers.IO) { client.newCall(req.build()).execute() }
+                val text = response.body?.string().orEmpty()
+                val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
+                if (response.isSuccessful && json.optString("status", "").equals("ok", ignoreCase = true)) {
+                    domainIndex = idx
+                    success = json
+                    val cookies = cookieJar.header
+                    if (cookies.isBlank()) {
+                        // 个别线路只返回 Set-Cookie 头，手动补一份
+                        val setCookies = response.headers("Set-Cookie")
+                        val merged = LinkedHashMap<String, String>()
+                        cookies.split(';').mapNotNull { part ->
+                            val eq = part.indexOf('=')
+                            if (eq > 0) part.substring(0, eq).trim() to part.substring(eq + 1).trim() else null
+                        }.forEach { (k, v) -> merged[k] = v }
+                        setCookies.forEach { raw ->
+                            val first = raw.split(';').firstOrNull().orEmpty()
+                            val eq = first.indexOf('=')
+                            if (eq > 0) merged[first.substring(0, eq).trim()] = first.substring(eq + 1).trim()
+                        }
+                        cookieJar.header = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                    }
+                    break
+                }
+                failedJson = json
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 换下一条线路重试
+            }
+        }
+        if (success == null) {
+            val err = failedJson?.optString("message").orEmpty().ifBlank { failedJson?.optString("msg").orEmpty() }
+            if (err.isNotBlank()) throw CloudApiError.Business(err)
+            throw CloudApiError.Business("账号或密码错误，或当前 NoyAcg 线路不可用")
         }
         this.username = username
         this.password = password
-        val cookies = cookieJar.header.ifBlank { null }
-        if (cookies.isNullOrBlank()) throw CloudApiError.Unauthorized("登录成功但未获取会话 Cookie")
+        val cookies = cookieJar.header
+        if (cookies.isBlank()) throw CloudApiError.Unauthorized("登录成功但未获取会话 Cookie")
         LoginResult(
             username = username,
             displayName = username,

@@ -224,7 +224,7 @@ class Zaimanhua extends ComicSource {
         addOrDelFavorite: async (comicId, folderId, isAdding) => {
             const id = this.idOf(comicId);
             if (!id) throw new Error("作品 ID 无效");
-            await this.api(isAdding ? "/comic/sub/add" : "/comic/sub/del", { comic_id: id, source: "1" });
+            await this.api(isAdding ? "/comic/sub/add" : "/comic/sub/del", { comic_id: id });
             return "ok";
         },
         loadComics: async (page, folder) => {

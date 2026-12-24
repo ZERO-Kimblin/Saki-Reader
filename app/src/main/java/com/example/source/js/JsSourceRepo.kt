@@ -167,7 +167,8 @@ object JsSourceRepo {
 
     /** 需要账号的源（picacg 账密、爱看漫匿名可搜但部分功能需登录、vomic 免费注册后可读）。
      *  MYCOMIC／嗶哩漫畫的站点验证由用户在浏览器完成，不属于账号登录。 */
-    val LOGIN_KEYS = setOf("picacg", "ikmmh", "vomic", "noyacg", "zaimanhua")
+    // 再漫画公开目录/章节免登录可读（仅收藏/VIP 需登录），不要标 loginRequired，否则发现页会返回登录错误
+    val LOGIN_KEYS = setOf("picacg", "ikmmh", "vomic", "noyacg")
 
     /** 与 App 内置源重复、同 key 多账号、或需要用户自建服务器的源。 */
     private val EXCLUDED_KEYS = setOf(
@@ -1218,6 +1219,73 @@ function __sakiChapterJson(doc, html) {
      * 立刻换域名重试（不阻塞 40 秒），成功后把可用域名持久化到 _api_url，
      * 仅在全部线路都限流时才做一次有上限的等待并重试。
      */
+    /**
+     * 拷贝漫画详情/目录/章节/取图全部走 networkGet；210 是站点单线路限流，
+     * 在同域名死等 40s 只会继续失败。这里在 networkGet 层统一按候选线路轮换，
+     * 命中 200 后把可用域名持久化，避免详情页先于 loadEp 抛出 Invalid status code: 210。
+     */
+    private fun patchCopyMangaNetworkGet(script: String): String {
+        val start = script.indexOf("    async networkGet(url, headers) {")
+        if (start < 0) return script
+        val end = script.indexOf("\n    }", start)
+        if (end <= start) return script
+        val replacement = """
+    async networkGet(url, headers) {
+        try {
+            const match = /^https?:\/\/[^/]+(\/.*)$/.exec(String(url || ""));
+            if (!match) return await Network.get(url, headers);
+            const path = match[1];
+            const hosts = [];
+            const pushHost = (h) => {
+                if (!h) return;
+                const s = String(h).trim().replace(/\/+$/, "");
+                if (/^https?:\/\//.test(s) && !hosts.includes(s)) hosts.push(s);
+            };
+            pushHost(this.loadData("_api_url"));
+            try { pushHost(this.apiUrl); } catch (_) {}
+            for (const h of ["api.copy202601.com", "api.copy2000.online", "api.2026copy.com", "api.mangacopy.com", "api.copy-manga.com"]) {
+                pushHost("https://" + h);
+            }
+            let last = null;
+            let waitMs = 0;
+            for (let round = 0; round < 2; round++) {
+                for (let i = 0; i < hosts.length; i++) {
+                    try {
+                        const res = await Network.get(hosts[i] + path, headers);
+                        if (res && res.status === 200) {
+                            this.saveData("_api_url", hosts[i]);
+                            try { this.settings.base_url = hosts[i].replace(/^https:\/\//, ""); } catch (_) {}
+                            return res;
+                        }
+                        last = res;
+                        if (res && res.status === 210) {
+                            let wait = 40000;
+                            try {
+                                const m = String(res.body || "").match(/(\d+)\s*seconds/);
+                                if (m) wait = Math.min(parseInt(m[1], 10) * 1000, 12000);
+                            } catch (_) {}
+                            waitMs = Math.max(waitMs, wait);
+                            continue;
+                        }
+                        if (res) return res;
+                    } catch (e) {
+                        last = e;
+                    }
+                }
+                if (round === 0 && waitMs > 0) {
+                    await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 6000)));
+                }
+            }
+            if (last && typeof last === "object" && "status" in last) return last;
+            throw last || "Invalid status code: 210";
+        } finally {
+            this.afterRequest();
+        }
+    }
+        """.trimIndent()
+        return script.substring(0, start) + replacement + script.substring(end)
+    }
+
     private fun patchCopyMangaLoadEp(script: String): String {
         val start = script.indexOf("loadEp: async (comicId, epId) => {")
         if (start < 0) return script
@@ -1243,10 +1311,14 @@ function __sakiChapterJson(doc, html) {
                     const host = hosts[i];
                     try {
                         const reqId = await this.getReqID();
-                        const res = await this.networkGet(
-                            host + "/api/v3/comic/" + comicId + "/chapter2/" + epId + "?in_mainland=true&request_id=" + reqId,
-                            { ...this.headers }
-                        );
+                        try {
+                            var res = await Network.get(
+                                host + "/api/v3/comic/" + comicId + "/chapter2/" + epId + "?in_mainland=true&request_id=" + reqId,
+                                { ...this.headers }
+                            );
+                        } finally {
+                            this.afterRequest();
+                        }
                         if (res.status === 210) {
                             let wait = 40000;
                             try {
@@ -1859,7 +1931,7 @@ function __sakiChapterJson(doc, html) {
                     }
                 }
             }
-            val withHostFallback = patchCopyMangaLoadEp(patched)
+            val withHostFallback = patchCopyMangaLoadEp(patchCopyMangaNetworkGet(patched))
             if (key == "copy_manga_multi_accounts") preserveCopyMultiPagination(preserveCopyMultiDetailStatus(restrictCopyMultiPublicNegotiation(withHostFallback)))
             else ManagedCopyMangaSearchRows.patch(withHostFallback)
         }

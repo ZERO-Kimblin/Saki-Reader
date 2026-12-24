@@ -1,6 +1,7 @@
 package com.example.ui.source
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +30,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +43,6 @@ import com.example.source.js.BreezeSourceApi
 import com.example.source.js.JsComicSource
 import com.example.ui.components.AppSwitch
 import com.example.ui.components.SourceAvatar
-import com.example.ui.wenku.WenkuPillButton
 
 /** Breeze 源仓库条目：把 Breeze 的插件能力对应到本应用内置/已移植的书源。 */
 data class BreezeRepoEntry(
@@ -67,6 +69,35 @@ val BREEZE_REPO_ENTRIES: List<BreezeRepoEntry> = listOf(
 
 /** Breeze 源仓库收录的本地书源 id 集合（用于入口卡显示数量）。 */
 val BREEZE_SOURCE_IDS: Set<String> = BREEZE_REPO_ENTRIES.map { it.sourceId }.toSet()
+
+/** 紧凑型操作胶囊：仓库卡片里一行可容纳开关 + 登录/下载/删除多个按钮。 */
+@Composable
+private fun BreezeActionButton(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val color = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .widthIn(min = 56.dp)
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = if (primary) 0.85f else 0.10f))
+            .padding(horizontal = 12.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (primary) MaterialTheme.colorScheme.onPrimary else color,
+        )
+    }
+}
 
 /**
  * Breeze 源仓库二级页面：展示每个 Breeze 来源的启用状态、云端插件版本、测速结果，
@@ -149,7 +180,7 @@ fun BreezeSourceRepoScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val catalogText = if (cloudPlugins.isEmpty()) tr("刷新云端插件目录") else
                             tr("Breeze 官方目录：%d 个插件").format(cloudPlugins.size)
-                        WenkuPillButton(text = catalogText, onClick = onRefreshCatalog, primary = false)
+                        BreezeActionButton(text = catalogText, onClick = onRefreshCatalog)
                         if (statusText.isNotBlank()) {
                             Spacer(Modifier.width(8.dp))
                             Text(statusText, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
@@ -267,14 +298,13 @@ fun BreezeSourceRepoScreen(
                             }
                             Spacer(Modifier.weight(1f))
                             if (installed && needsLogin && enabled) {
-                                WenkuPillButton(
+                                BreezeActionButton(
                                     text = tr("登录"),
                                     onClick = { onOpenLogin(source!!) },
-                                    primary = false,
                                     enabled = !busy,
                                 )
                             }
-                            WenkuPillButton(
+                            BreezeActionButton(
                                 text = when {
                                     busy -> tr("处理中…")
                                     downloaded -> tr("更新")
@@ -284,10 +314,9 @@ fun BreezeSourceRepoScreen(
                                 primary = !installed,
                                 enabled = !busy,
                             )
-                            WenkuPillButton(
+                            BreezeActionButton(
                                 text = tr("删除"),
                                 onClick = { onDelete(entry) },
-                                primary = false,
                                 enabled = !busy && (installed || downloaded),
                             )
                         }

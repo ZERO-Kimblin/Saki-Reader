@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.4.17（Saki Reader · Liquid Glass 3.1）
+
+- **修复拷贝漫画详情页仍报 210**：将 HTTP 210 限流的换线重试从章节取图提升到全局 `networkGet` 层，详情页、目录、收藏状态与取图统一按候选线路池立即轮换并持久化可用域名，避免详情页先抛出 `Invalid status code: 210`。
+- **修复再漫画 / NoyAcg 登录失败**：再漫画账号接口 URL 拼接把 `/v1` 误当主机名导致 `unexpected host: account-api.zaimanhua.com/v1`，改为按 `HttpUrl` 解析 base 并补齐默认参数；NoyAcg 登录改为逐一尝试全部 3 条线路并显式携带会话 Cookie，不再因单线路返回 `status=error` 立即失败。
+- **修复再漫画 / NoyAcg 发现页无漫画**：移除再漫画的 `loginRequired` 标记（公开目录/章节免登录可读），给 NoyAcg 补上「最新漫画」发现栏目（登录后可读），并同步收藏增删参数。
+- **Breeze 源仓库按钮缩小**：登录 / 下载 / 更新 / 删除改为紧凑胶囊（32dp 高），一行可完整容纳。
+
 ## 1.4.16（Saki Reader · Liquid Glass 3.1）
 
 - **修复拷贝漫画无法观看**：章节取图遇到 HTTP 210（单线路限流）时不再在同一域名上死等 40 秒重试，改为按候选线路池（copy202601 / copy2000 / 2026copy / mangacopy / copy-manga）立即换线重试并持久化可用域名；云端收藏 API 同步加入多线路轮换与 210 识别。

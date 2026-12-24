@@ -96,6 +96,38 @@ class NoyAcg extends ComicSource {
         }
     };
 
+    explore = [
+        {
+            title: "最新漫画", type: "multiPageComicList", load: async page => {
+                page = Math.max(1, Number(page) || 1);
+                const d = this.domain();
+                const json = await this.call("POST", "/api/b1/booklist", this.form({ page: page, sort: "", finished: "" }));
+                const raw = json.data || {};
+                const list = Array.isArray(raw.info) ? raw.info
+                    : (Array.isArray(raw.data) ? raw.data : (Array.isArray(json.info) ? json.info : []));
+                const nested = raw.data || {};
+                const comics = list.map(it => {
+                    if (!it || typeof it !== "object") return null;
+                    const id = String(it.Bid == null ? (it.bid == null ? (it.id == null ? it.book_id : it.id) : it.bid) : it.Bid).trim();
+                    if (!id) return null;
+                    const title = String(it.Bookname == null ? (it.bookname == null ? (it.name == null ? it.title : it.name) : it.bookname) : it.Bookname).trim() || ("漫画 " + id);
+                    const author = String(it.Author || it.author || "").trim();
+                    const status = Number(it.Status == null ? it.status : it.Status) === 0 ? "短篇" : "连载中";
+                    const tags = String(it.Ptag || it.ptag || it.tags || "").split(/\s+/).filter(Boolean);
+                    return new Comic({
+                        id: id,
+                        title: title,
+                        cover: d.img + "/" + id + "/m1.webp",
+                        tags: tags,
+                        description: [author, status].filter(Boolean).join(" · ")
+                    });
+                }).filter(Boolean);
+                const total = Number(raw.len == null ? (nested.len == null ? (json.len || list.length) : nested.len) : raw.len);
+                return { comics: comics, maxPage: Math.max(1, Math.ceil(total / 20)) };
+            }
+        }
+    ];
+
     comic = {
         loadInfo: async book => {
             const id = String(book || "").trim();
@@ -177,15 +209,30 @@ class NoyAcg extends ComicSource {
     account = {
         login: async (account, pwd) => {
             const body = this.form({ user: account, pass: pwd });
-            const d = this.domain();
-            const res = await Network.post(d.api + "/api/login",
-                this.headers({ "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }), body);
-            if (res.status < 200 || res.status >= 300) throw new Error("NoyAcg 登录失败（HTTP " + res.status + "）");
-            let json = {};
-            try { json = JSON.parse(res.body || "{}"); } catch (e) {}
-            if (json.status !== "ok") throw new Error(String(json.message || "NoyAcg 登录失败"));
-            this.saveData("account", String(account || ""));
-            return "ok";
+            let lastErr = null;
+            for (let i = 0; i < this._domains.length; i++) {
+                const d = this._domains[(this._d + i) % this._domains.length];
+                try {
+                    const res = await Network.post(d.api + "/api/login",
+                        this.headers({ "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" }), body);
+                    if (res.status < 200 || res.status >= 300) {
+                        lastErr = new Error("NoyAcg 登录失败（HTTP " + res.status + "）");
+                        continue;
+                    }
+                    let json = {};
+                    try { json = JSON.parse(res.body || "{}"); } catch (e) {}
+                    if (json.status !== "ok") {
+                        lastErr = new Error(String(json.message || "账号或密码错误，或当前线路不可用"));
+                        continue;
+                    }
+                    this._d = (this._d + i) % this._domains.length;
+                    this.saveData("account", String(account || ""));
+                    return "ok";
+                } catch (e) {
+                    lastErr = e;
+                }
+            }
+            throw lastErr || new Error("NoyAcg 登录失败");
         },
         logout: async () => {
             this.deleteData("account");

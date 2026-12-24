@@ -5,7 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
-import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -92,23 +92,19 @@ class ZaimanhuaCloudApi(
         form: Map<String, String> = emptyMap(),
     ): JSONObject = withContext(Dispatchers.IO) {
         suspend fun once(): JSONObject {
-            val base = if (accountApi) ACCOUNT_BASE else API_BASE
-            val builder = HttpUrl.Builder()
-                .scheme("https")
-                .host(base.removePrefix("https://"))
-                .addPathSegments(path.trimStart('/'))
-            if (!accountApi) {
-                builder.addQueryParameter("platform", "android")
-                builder.addQueryParameter("timestamp", (System.currentTimeMillis() / 1000).toString())
-                builder.addQueryParameter("_v", "2.3.7")
-                builder.addQueryParameter("_c", "101_01_01_000")
-            }
+            val base = (if (accountApi) ACCOUNT_BASE else API_BASE).toHttpUrl()
+            val builder = base.newBuilder().addPathSegments(path.trimStart('/'))
+            builder.addQueryParameter("platform", "android")
+            builder.addQueryParameter("timestamp", (System.currentTimeMillis() / 1000).toString())
+            builder.addQueryParameter("_v", "2.3.7")
+            builder.addQueryParameter("_c", "101_01_01_000")
             params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
             val req = Request.Builder().url(builder.build())
             headers(auth).forEach { (k, v) -> req.header(k, v) }
             val body = if (form.isEmpty()) null else FormBody.Builder().apply {
                 form.forEach { (k, v) -> add(k, v) }
             }.build()
+            if (form.isNotEmpty()) req.header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
             req.method(method, body)
             val response = client.newCall(req.build()).execute()
             val text = response.body?.string().orEmpty()
@@ -207,12 +203,12 @@ class ZaimanhuaCloudApi(
     }
 
     override suspend fun addFavorite(comicId: String): Result<Unit> = runCatching {
-        request("/comic/sub/add", mapOf("comic_id" to normalizeId(comicId), "source" to "1"))
+        request("/comic/sub/add", mapOf("comic_id" to normalizeId(comicId)))
         Unit
     }
 
     override suspend fun removeFavorite(comicId: String): Result<Unit> = runCatching {
-        request("/comic/sub/del", mapOf("comic_id" to normalizeId(comicId), "source" to "1"))
+        request("/comic/sub/del", mapOf("comic_id" to normalizeId(comicId)))
         Unit
     }
 
