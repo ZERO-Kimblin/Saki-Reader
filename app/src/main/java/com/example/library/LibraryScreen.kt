@@ -455,7 +455,7 @@ fun LibraryScreen(
             var librarySplit by remember { mutableStateOf(false) }
             var resultsWidth by remember { mutableStateOf(0.dp) }
             val resultsDensity = androidx.compose.ui.platform.LocalDensity.current
-            Column(modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 1200.dp).fillMaxSize()) {
+            Column(modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 1200.dp).fillMaxSize().statusBarsPadding()) {
     // 滚动渐进折叠头部（书库强化版）：fraction 连续驱动副标题淡出→标题缩小→整卡高度归零，
     // 完全收起后零垂直占用；回顶或搜索失焦后按同一路径平滑恢复。
     // 折叠补间与「读取滚动状态」都下沉到 LibraryCollapsingHeader 内部，

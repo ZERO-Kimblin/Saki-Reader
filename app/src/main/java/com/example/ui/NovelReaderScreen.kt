@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -124,6 +125,7 @@ internal fun NovelReaderScreen(
     }
     var fontSizeSp by remember(prefs) { mutableFloatStateOf(prefs.onlineFontSize) }
     var showBars by remember { mutableStateOf(true) }
+    var novelMenuOpen by remember { mutableStateOf(false) }
     val chrome = rememberWenkuReaderChrome(showBars)
     val motion = rememberWenkuAccessibility().decorativeMotion && LocalWenkuDecorativeMotion.current
     val colors = MaterialTheme.colorScheme
@@ -330,33 +332,58 @@ internal fun NovelReaderScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background.copy(alpha = .97f)),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
                 navigationIcon = {
                     AppIconButton(Icons.AutoMirrored.Filled.ArrowBack, tr("返回"), onBack, tint = colors.onSurface)
                 },
+                // 扁平顶栏：只保留标题与一个工具菜单，功能全部收纳其中
                 actions = {
-                    if (marks.isNotEmpty()) {
-                        AppIconButton(Icons.Filled.Bookmarks, tr("范围批注"), { showMarks = true })
+                    Box {
+                        AppIconButton(Icons.Filled.MoreHoriz, tr("阅读工具"), { novelMenuOpen = true }, tint = colors.onSurface)
+                        DropdownMenu(expanded = novelMenuOpen, onDismissRequest = { novelMenuOpen = false }) {
+                            if (marks.isNotEmpty()) DropdownMenuItem(
+                                text = { Text(tr("范围批注")) },
+                                leadingIcon = { Icon(Icons.Filled.Bookmarks, null) },
+                                onClick = { novelMenuOpen = false; showMarks = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr("词典查词")) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
+                                enabled = page != null,
+                                onClick = {
+                                    novelMenuOpen = false
+                                    val paragraphs = listeningChapter?.paragraphs.orEmpty()
+                                    dictionaryPassage = paragraphs.drop((listState.firstVisibleItemIndex - 1).coerceAtLeast(0))
+                                        .take(6).joinToString("\n") { it.text }.readerTextWindow(1200)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(tr("听书模式")) },
+                                leadingIcon = { Icon(Icons.Filled.Headphones, null) },
+                                enabled = page != null,
+                                onClick = { novelMenuOpen = false; followListening = ttsManager.followText; showListening = true }
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(tr("字号"), style = MaterialTheme.typography.bodyMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PullOutTextButton(
+                                        onClick = { fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(12f); prefs.onlineFontSize = fontSizeSp },
+                                        enabled = fontSizeSp > 12f,
+                                        modifier = Modifier.semantics { contentDescription = com.example.i18n.AppLocale.t("缩小字号") }
+                                    ) { Text("A−") }
+                                    PullOutTextButton(
+                                        onClick = { fontSizeSp = (fontSizeSp + 1f).coerceAtMost(26f); prefs.onlineFontSize = fontSizeSp },
+                                        enabled = fontSizeSp < 26f,
+                                        modifier = Modifier.semantics { contentDescription = com.example.i18n.AppLocale.t("放大字号") }
+                                    ) { Text("A+") }
+                                }
+                            }
+                        }
                     }
-                    AppIconButton(Icons.AutoMirrored.Filled.MenuBook, tr("词典查词"), {
-                        val paragraphs = listeningChapter?.paragraphs.orEmpty()
-                        dictionaryPassage = paragraphs.drop((listState.firstVisibleItemIndex - 1).coerceAtLeast(0))
-                            .take(6).joinToString("\n") { it.text }.readerTextWindow(1200)
-                    }, enabled = page != null)
-                    AppIconButton(if (isListening) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.Headphones,
-                        tr("听书模式"), { followListening = ttsManager.followText; showListening = true },
-                        enabled = page != null, active = isListening,
-                        tint = if (isListening) colors.primary else colors.onSurface)
-                    PullOutTextButton(
-                        onClick = { fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(12f); prefs.onlineFontSize = fontSizeSp },
-                        enabled = fontSizeSp > 12f,
-                        modifier = Modifier.semantics { contentDescription = com.example.i18n.AppLocale.t("缩小字号") }
-                    ) { Text("A−") }
-                    PullOutTextButton(
-                        onClick = { fontSizeSp = (fontSizeSp + 1f).coerceAtMost(26f); prefs.onlineFontSize = fontSizeSp },
-                        enabled = fontSizeSp < 26f,
-                        modifier = Modifier.semantics { contentDescription = com.example.i18n.AppLocale.t("放大字号") }
-                    ) { Text("A+") }
                 }
             )
         }
@@ -677,7 +704,7 @@ private fun OnlineNovelControls(
                 else -> scroll.firstVisibleItemIndex.toFloat() / lastItem.coerceAtLeast(1)
             }
             Row(
-                Modifier.fillMaxWidth().wenkuReaderCapsule(colors.background.copy(alpha = .97f), colors.outlineVariant)
+                Modifier.fillMaxWidth().wenkuReaderCapsule(colors.background, colors.outlineVariant)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -685,7 +712,7 @@ private fun OnlineNovelControls(
                 WenkuReaderProgressSlider(
                     value = value, label = tr("本章进度"), format = { "${(it * 100).roundToInt()}%" },
                     tint = colors.onSurface, enabled = scrollable, modifier = Modifier.weight(1f),
-                    showThumbCallout = false, onCancel = { preview = null },
+                    showThumbCallout = false, flat = true, onCancel = { preview = null },
                     onValueChange = { preview = it },
                     onCommit = {
                         val target = preview
@@ -699,7 +726,7 @@ private fun OnlineNovelControls(
         WenkuReaderChromeLayer(chrome, visible, part = WenkuReaderChromePart.Dock) {
             com.example.ui.reader.ReaderProgressDock(
                 preview = preview?.let { com.example.ui.reader.previewLabel(it, pages = 0) },
-                paper = colors.background.copy(alpha = .97f), outline = colors.outlineVariant,
+                paper = colors.background, outline = colors.outlineVariant,
                 ink = colors.onSurface,
             ) {
                 Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -84,6 +84,8 @@ fun SakiCrystalSlider(
     tint: Color = MaterialTheme.colorScheme.primary,
     onValueChangeCancelled: (() -> Unit)? = null,
     showThumbCallout: Boolean = true,
+    /** 阅读器扁平进度条：纯色轨道 + 实心圆点，无液体折射与气泡。 */
+    flat: Boolean = false,
     formatLabel: (Float) -> String = { it.roundToInt().toString() },
 ) {
     val ranged = rangeEnd != null
@@ -100,7 +102,8 @@ fun SakiCrystalSlider(
     }
     val quality = LocalRenderQuality.current
     val reduce = LocalReduceMotion.current
-    val tier = sliderTier(quality, reduce)
+    val tier = if (flat) RenderQuality.MINIMAL else sliderTier(quality, reduce)
+    val callout = showThumbCallout && !flat
     val haptics = rememberAppHaptics()
     SideEffect {
         state.onChange = onValueChange
@@ -140,7 +143,7 @@ fun SakiCrystalSlider(
             if (ranged) {
                 RangeTargets(state, first, last, contentDescription, formatLabel, Modifier.matchParentSize())
             }
-            if (showThumbCallout && contact >= 0 && interactive) ThumbCallout(state, contact, formatLabel)
+            if (callout && contact >= 0 && interactive) ThumbCallout(state, contact, formatLabel)
         }
         EndpointLabel(if (swapLabels) startLabel else endLabel)
     }

@@ -554,10 +554,9 @@ internal fun Modifier.wenkuReaderLocation(phase: State<Float>): Modifier = graph
     translationY = -6.dp.toPx() * covered
 }
 
-internal fun Modifier.wenkuReaderCapsule(tint: Color, outline: Color): Modifier {
-    val shape = RoundedCornerShape(24.dp)
-    return clip(shape).background(tint).border(.5.dp, outline, shape)
-}
+/** 阅读器扁平底栏：纯色矩形，无玻璃描边与胶囊圆角。 */
+internal fun Modifier.wenkuReaderCapsule(tint: Color, outline: Color): Modifier =
+    clip(RoundedCornerShape(6.dp)).background(tint)
 
 /** Inline reader_tools.dart scrubber. Keep drag previews separate from the commit. */
 @Composable
@@ -575,6 +574,7 @@ internal fun WenkuReaderProgressSlider(
     steps: Int = 0,
     onCancel: (() -> Unit)? = null,
     showThumbCallout: Boolean = true,
+    flat: Boolean = false,
 ) {
     SakiCrystalSlider(
         showThumbCallout = showThumbCallout,
@@ -582,6 +582,7 @@ internal fun WenkuReaderProgressSlider(
         valueRange = valueRange, steps = steps, enabled = enabled, reverse = reverse,
         variant = CrystalSliderVariant.Scrubber, contentDescription = label, tint = tint,
         onValueChangeFinished = onCommit, onValueChangeCancelled = onCancel, formatLabel = format,
+        flat = flat,
     )
 }
 

@@ -637,12 +637,23 @@ class LibraryViewModel private constructor(
         _searchSelectionPending.value = false
     }
 
+    /** 最近一次真正提交的关键词：切换漫画/小说或单个书源后自动沿用，不要求重新输入。 */
+    private var lastSubmittedKeyword: String? = null
+
+    /** 模式/书源切换后沿用当前关键词重搜；没搜过则保持空页。 */
+    private fun resumeSearchAfterModeSwitch() {
+        val keyword = lastSubmittedKeyword ?: return
+        if (keyword.isBlank() || _searchSelectionPending.value) return
+        if (_aggregateMode.value) aggregateSearch(keyword) else search(keyword)
+    }
+
     fun pickLibrarySearchAggregate(kind: String) {
         require(kind == "comic" || kind == "novel")
         pendingSearchSelection = null
         searchSelectionJob?.cancel()
         fallbackLibrarySearch(kind)
         if (sharedLibrary == null) searchSelectionStore.save(LibrarySearchSelection.Aggregate(kind))
+        resumeSearchAfterModeSwitch()
     }
 
     private fun cancelAggregateSearch() {
@@ -750,6 +761,7 @@ class LibraryViewModel private constructor(
 
     fun aggregateSearch(keyword: String, forceKeywordRefresh: Boolean = false) {
         if (_searchSelectionPending.value) return
+        lastSubmittedKeyword = keyword.trim().takeIf { it.isNotBlank() }
         searchRequestSeq++
         cancelAggregateSearch()
         val seq = aggregateSearchSeq
@@ -1123,6 +1135,7 @@ class LibraryViewModel private constructor(
 
     fun search(keyword: String, forceKeywordRefresh: Boolean = false) {
         if (_searchSelectionPending.value) return
+        lastSubmittedKeyword = keyword.trim().takeIf { it.isNotBlank() }
         cancelAggregateSearch()
         val source = currentSource.value ?: return
         if (watchedSearchSelection?.let { it.sourceId != source.id || it.findIn(availableSources.value) == null } == true) return
@@ -1216,6 +1229,7 @@ class LibraryViewModel private constructor(
             sessionSource.value = source
             _aggregateMode.value = false
             _autoPromptLibraryLogin.value = source.id == "zlibrary"
+            resumeSearchAfterModeSwitch()
         }
     }
 
@@ -1249,6 +1263,7 @@ class LibraryViewModel private constructor(
             _aggregateMode.value = false
             _autoPromptLibraryLogin.value = prompt && source.id == "zlibrary"
             _searchSelectionPending.value = false
+            resumeSearchAfterModeSwitch()
         }
     }
 

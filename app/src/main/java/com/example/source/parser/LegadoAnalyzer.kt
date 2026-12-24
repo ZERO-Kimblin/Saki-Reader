@@ -341,12 +341,13 @@ object LegadoAnalyzer {
         if (subject is Subject.Elem && !rule.contains('@') && isContentKeyword(rule)) {
             return listOfNotNull(extractContent(subject.element, rule))
         }
-        // CSS
+        // CSS：与 Legado 一致，列表/选择器规则未显式写 @内容 时保留整个元素 HTML，
+        // 否则下游的 name/bookUrl 等字段规则无法从纯文本里再解析链接与标题。
         if (rule.startsWith("@css:", true)) {
             val cssRule = rule.substring(5).trim()
             val at = cssRule.lastIndexOf('@')
             val css = if (at > 0) cssRule.substring(0, at).trim() else cssRule
-            val content = if (at > 0) cssRule.substring(at + 1).trim() else "text"
+            val content = if (at > 0) cssRule.substring(at + 1).trim() else "all"
             val root: Element = when (subject) {
                 is Subject.Elem -> subject.element
                 is Subject.Raw -> Jsoup.parse(subject.text)
@@ -424,7 +425,8 @@ object LegadoAnalyzer {
     private fun evalHtml(rule: String, element: Element): List<String> {
         val parts = rule.split("@").map { it.trim() }.filter { it.isNotBlank() }
         if (parts.isEmpty()) return emptyList()
-        // 末段是内容关键字（text/href/src/html…）时是内容段；否则是选择器段，最后统一取 text
+        // 末段是内容关键字（text/href/src/html…）时是内容段；否则是选择器段，
+        // 与 Legado 一致默认返回每个元素的 outerHtml 供后续字段规则继续提取。
         val lastRule = parts[parts.lastIndex]
         val content = lastRule.takeIf { isContentKeyword(it) }
         val selectorParts = if (content == null) parts else parts.dropLast(1)
@@ -435,7 +437,7 @@ object LegadoAnalyzer {
             elements = next
             if (elements.isEmpty()) return emptyList()
         }
-        return extractContentList(elements, content ?: "text")
+        return extractContentList(elements, content ?: "all")
     }
 
     private fun selectSegment(temp: Element, segment: String): Elements {
@@ -671,13 +673,16 @@ object LegadoAnalyzer {
                 if (nodes.isNotEmpty()) out.add(nodes.joinToString("\n"))
             }
             "ownText" -> elements.forEach { el -> el.ownText().trim().takeIf { it.isNotEmpty() }?.let(out::add) }
-            "html" -> {
-                val copy = elements.clone()
+            "html" -> elements.forEach { el ->
+                val copy = el.clone()
                 copy.select("script, style").remove()
                 val html = copy.outerHtml()
                 if (html.isNotBlank()) out.add(html)
             }
-            "all" -> out.add(elements.outerHtml())
+            "all" -> elements.forEach { el ->
+                val html = el.outerHtml()
+                if (html.isNotBlank()) out.add(html)
+            }
             else -> elements.forEach { el ->
                 val v = el.attr(lastRule)
                 if (v.isNotBlank() && !out.contains(v)) out.add(v)

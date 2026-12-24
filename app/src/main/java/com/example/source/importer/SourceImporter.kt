@@ -547,7 +547,7 @@ object SourceImporter {
     /** Static Legado discovery lists only. Executable rule strings are never evaluated here. */
     private fun parseLegadoExplore(obj: JSONObject, fallback: HtmlSearchRule): List<HtmlExploreRule> {
         val raw = obj.optString("exploreUrl").trim()
-        if (raw.isBlank() || raw.contains("@js") || raw.contains("<js>") || raw.contains("{{java.")) return emptyList()
+        if (raw.isBlank() || raw.contains("@js:") || raw.contains("<js>")) return emptyList()
         val rules = parseRuleObject(obj, "ruleExplore") ?: return emptyList()
         val searchRules = parseRuleObject(obj, "ruleSearch")
         val list = rules.optString("bookList").takeIf { it.isNotBlank() }
@@ -556,11 +556,13 @@ object SourceImporter {
         val pairs = if (raw.startsWith("[")) runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let { it.optString("title") to it.optString("url") } }
-        }.getOrDefault(emptyList()) else raw.split("&&").mapNotNull { line ->
-            val at = line.indexOf("::").takeIf { it >= 0 }
-            if (at != null) line.substring(0, at).trim() to line.substring(at + 2).trim()
-            else line.indexOf('@').takeIf { it > 0 }?.let { line.substring(0, it).trim() to line.substring(it + 1).trim() }
-        }
+        }.getOrDefault(emptyList()) else raw.split(Regex("[\\r\\n]+"))
+            .flatMap { it.split("&&") }
+            .mapNotNull { line ->
+                val at = line.indexOf("::").takeIf { it >= 0 }
+                if (at != null) line.substring(0, at).trim() to line.substring(at + 2).trim()
+                else line.indexOf('@').takeIf { it > 0 }?.let { line.substring(0, it).trim() to line.substring(it + 1).trim() }
+            }
         return pairs.mapNotNull { (title, value) ->
             val converted = convertLegadoUrl(value)
                 ?: com.example.source.parser.LegadoAnalyzer.buildRequest(value, baseUrlOf(obj), "", 1)

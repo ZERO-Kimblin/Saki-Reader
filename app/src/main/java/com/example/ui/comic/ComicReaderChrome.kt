@@ -170,6 +170,10 @@ internal val TextPrimary = Color(0xFFF2F2F4)
 // 0xB3 alpha ≈ 70% 白，对 PanelBg 对比度 ≈ 5.9:1（旧 0x99 仅 ~4:1，12sp 标签低于 WCAG AA）
 internal val TextSecondary = Color(0xB3FFFFFF)
 
+/** 扁平阅读控制条：纯色矩形，无玻璃模糊与胶囊描边。 */
+private fun Modifier.flatComicBar(): Modifier =
+    clip(RoundedCornerShape(8.dp)).background(ReadingPalette.ChromeSurface.copy(alpha = .94f))
+
 /** Only sample the panel backdrop when the renderer can actually supply one. */
 internal fun Modifier.comicPanelGlass(backdrop: Backdrop?, shape: Shape): Modifier =
     // SurfaceView cannot provide a blurred capture; retain a quiet, legible surface.
@@ -485,9 +489,7 @@ private fun ComicTopBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = DesignTokens.SpaceXl, bottomEnd = DesignTokens.SpaceXl))
-            .background(ReadingPalette.ChromeSurface)
-            .border(.7.dp, rim, RoundedCornerShape(bottomStart = DesignTokens.SpaceXl, bottomEnd = DesignTokens.SpaceXl))
+            .background(Color(0xFF1E1E1E))
             .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = DesignTokens.SpaceCompact, vertical = DesignTokens.SpaceSm)
@@ -648,7 +650,7 @@ private fun ComicBottomBar(
             val percentWeight = if (landscape) .09f else .18f
 
             Row(
-                Modifier.fillMaxWidth().cinemaCapsule(rim)
+                Modifier.fillMaxWidth().flatComicBar()
                     .padding(horizontal = DesignTokens.SpaceComfortable),
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.SpaceSm),
                 verticalAlignment = Alignment.CenterVertically
@@ -686,6 +688,7 @@ private fun ComicBottomBar(
                     enabled = visible && (spreadCount > 1 || scrolling),
                     reverse = reverse,
                     showThumbCallout = filmTravel == null,
+                    flat = true,
                     valueRange = sliderRange,
                     steps = if (scrolling) 0 else (spreadCount - 2).coerceAtLeast(0),
                     modifier = Modifier.weight(if (landscape) .78f else 1f - pageWeight - percentWeight)
@@ -704,7 +707,7 @@ private fun ComicBottomBar(
         }
         WenkuReaderChromeLayer(chrome, visible, part = WenkuReaderChromePart.Dock) {
             Column(
-                Modifier.fillMaxWidth().cinemaCapsule(rim)
+                Modifier.fillMaxWidth().flatComicBar()
                     .padding(horizontal = DesignTokens.SpaceComfortable, vertical = DesignTokens.SpaceXs)
             ) {
                 if (!landscape) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

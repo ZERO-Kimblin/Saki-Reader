@@ -2797,23 +2797,7 @@ fun ReaderScreen(
 
                                             .fillMaxWidth()
 
-                                            .background(bgColor.copy(alpha = 0.97f))
-
-                                            .drawBehind {
-
-                                                drawLine(
-
-                                                    color = barContentColor.copy(alpha = 0.08f),
-
-                                                    start = Offset(0f, size.height - 0.5f),
-
-                                                    end = Offset(size.width, size.height - 0.5f),
-
-                                                    strokeWidth = 0.8f
-
-                                                )
-
-                                            }
+                                            .background(bgColor)
 
                                             .displayCutoutPadding().statusBarsPadding()
 
@@ -3067,6 +3051,7 @@ fun ReaderScreen(
                                 enabled = pagedProgress || isScrollMode || isVertical,
                                 steps = if (isScrollMode || isVertical) 0 else (lastPage - 1).coerceAtLeast(0),
                                 showThumbCallout = false,
+                                flat = true,
                                 onCancel = { dragPos = null },
                                 onValueChange = { dragPos = it },
                                 onCommit = {
