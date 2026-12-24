@@ -478,8 +478,15 @@ fun HomeScreen(
         if (!shelfPrefsRow.showCounts && manager != CategoryBoard.SHELF) emptyMap()
         else shelfCards.asSequence().flatMap { it.memberNames.asSequence() }.groupingBy { it }.eachCount()
     }
-    val filteredBooks = remember(shelfCards, selectedCategory, selectedCategoryLocked) {
-        if (selectedCategoryLocked) emptyList() else shelfCards.filter { it.inCategory(selectedCategory) }
+    val shelfBlockStore = remember { com.example.discover.DiscoverStore.sharedStore(context) }
+    var shelfBlockRevision by remember { mutableIntStateOf(0) }
+    val shelfBlockState = remember(shelfBlockRevision) { shelfBlockStore.currentBlockState() }
+    val filteredBooks = remember(shelfCards, selectedCategory, selectedCategoryLocked, shelfBlockState) {
+        val base = if (selectedCategoryLocked) emptyList() else shelfCards.filter { it.inCategory(selectedCategory) }
+        if (shelfBlockState.keywords.isEmpty() && shelfBlockState.authors.isEmpty()) base
+        else base.filterNot { b ->
+            com.example.discover.DiscoverBlocking.isBlockedShelfBook(b.title, b.author, shelfBlockState.keywords, shelfBlockState.authors)
+        }
     }
     // 阅读状态筛选：正在读（已开卷未读完）/ 想读（未开卷）/ 已读完
     val statusBooks = remember(filteredBooks, shelfStatusFilter) {

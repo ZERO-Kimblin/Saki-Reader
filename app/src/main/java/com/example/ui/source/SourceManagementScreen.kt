@@ -329,6 +329,9 @@ fun SourceManagementScreen(
         val threshold = speedThreshold ?: return@remember 0
         speedResults.count { (_, speed) -> speed.latencyMs == null || speed.latencyMs > threshold }
     }
+    val unreadableCount = remember(speedResults) {
+        speedResults.count { (_, speed) -> speed.checkedReadable && speed.unreadable != null }
+    }
     var sortBySpeed by rememberSaveable { mutableStateOf(false) }
     var showBreezeRepo by rememberSaveable { mutableStateOf(false) }
     val breezeDownloadedKeys by viewModel.breezeDownloadedKeys.collectAsStateWithLifecycle()
@@ -586,6 +589,8 @@ fun SourceManagementScreen(
                             slowCount = slowSpeedCount,
                             blockedCount = speedBlockedCount,
                             onBlockSlow = { viewModel.blockSlowSources() },
+                            onCheckReadability = { viewModel.checkSourceReadability() },
+                            unreadableCount = unreadableCount,
                             modifier = Modifier.wenkuPagePart(2),
                         )
                     }

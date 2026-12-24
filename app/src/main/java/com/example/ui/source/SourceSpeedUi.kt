@@ -40,7 +40,12 @@ private fun speedColor(latencyMs: Long?, failed: Boolean): Color = when {
 internal fun SourceSpeedBadge(speed: SourceViewModel.SourceSpeed) {
     val failed = speed.latencyMs == null
     val color = speedColor(speed.latencyMs, failed)
-    val text = if (failed) (speed.error ?: tr("不可用")) else "${speed.latencyMs} ms"
+    val text = when {
+        speed.checkedReadable && speed.unreadable != null -> speed.unreadable
+        speed.checkedReadable && speed.latencyMs == 1L -> tr("可读")
+        failed -> (speed.error ?: tr("不可用"))
+        else -> "${speed.latencyMs} ms"
+    }
     Box(
         modifier = Modifier
             .background(color.copy(alpha = 0.14f), RoundedCornerShape(50))
@@ -57,7 +62,7 @@ internal fun SourceSpeedBadge(speed: SourceViewModel.SourceSpeed) {
     }
 }
 
-/** 书源管理页顶部的测速卡片：开始测速 / 进度 / 按测速排序。 */
+/** 书源管理页顶部的测速卡片：开始测速 / 进度 / 按测速排序 / 可读性检测。 */
 @Composable
 internal fun SourceSpeedTestCard(
     testing: Boolean,
@@ -70,6 +75,8 @@ internal fun SourceSpeedTestCard(
     slowCount: Int = 0,
     blockedCount: Int = 0,
     onBlockSlow: () -> Unit = {},
+    onCheckReadability: () -> Unit = {},
+    unreadableCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     GlassKitCard(shape = GlassCardShape, modifier = modifier.fillMaxWidth()) {
@@ -117,18 +124,38 @@ internal fun SourceSpeedTestCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = if (sortBySpeed) tr("当前：按测速从快到慢排序") else tr("当前：按默认顺序排列"),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    modifier = Modifier.weight(1f),
                 )
                 WenkuPillButton(
                     text = if (sortBySpeed) tr("恢复默认排序") else tr("按测速排序"),
                     onClick = onToggleSort,
                     primary = sortBySpeed,
                     enabled = doneCount > 0 || sortBySpeed,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (unreadableCount > 0) tr("可读性检测：$unreadableCount 个源不可读") else tr("检测搜索 → 详情 → 目录 → 正文是否都能读到"),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    modifier = Modifier.weight(1f),
+                )
+                WenkuPillButton(
+                    text = if (testing) tr("检测中…") else tr("检测可读性"),
+                    onClick = onCheckReadability,
+                    primary = false,
+                    enabled = !testing,
                 )
             }
             if (doneCount > 0 && !testing) {

@@ -340,7 +340,11 @@ class PublicNovelSource(
                 chapterCount = toc.size.takeIf { it > 0 },
                 latestChapter = toc.lastOrNull()?.title,
                 translation = "中文",
-                notice = vipNotice ?: "支持单章、多选和整本下载。若有缺章，可在在线目录筛选「未下载」，再点「整本下载」补齐。"))
+                notice = vipNotice ?: if (site == PublicNovelSite.IHUABEN || site == PublicNovelSite.SFACG) {
+                    "支持单章、多选和整本下载；含付费或 VIP 章节的作品不支持免登录整本下载，可在在线目录翻阅免费章节。"
+                } else {
+                    "支持单章、多选和整本下载。若有缺章，可在在线目录筛选「未下载」，再点「整本下载」补齐。"
+                }))
     }
     override suspend fun getChapters(bookId: String) = result { chapters(bookId) }
     internal suspend fun chapters(bookId: String): List<ComicChapter> {
@@ -377,37 +381,26 @@ class PublicNovelSource(
             val links = doc.select(rules?.get("catalog") ?: ".mulu_list a[href]")
                 .filter { rules == null || managedNovelVisible(it) }
             require(links.isNotEmpty()) { tr("SF 未返回完整目录") }
-            require(links.none { it.select(".icon-lock2, .icon-lock, .vip").isNotEmpty() } &&
-                (rules?.get("catalog") == null || doc.select(".mulu_list .icon-lock2, .mulu_list .icon-lock, .mulu_list .vip").isEmpty())) {
-                "此书含 VIP 或锁定章节，不能免登录完整下载；请另选全本公开作品"
-            }
+            // 目录本身可用：VIP 章节仍展示给在线阅读（点开时会给出付费/未公开提示），
+            // 不再用整本下载的约束误杀在线目录与翻页阅读。
             return links.mapIndexed { i, a ->
                 val link = baseUrl.resolve(a.attr("href")) ?: error("章节地址无效")
                 require(link.host == baseUrl.host && Regex("^/c/[0-9]+/$").matches(link.encodedPath) && a.text().isNotBlank()) { tr("SF 目录结构变化") }
-                ComicChapter(link.toString(), a.text(), order = i.toFloat())
+                ComicChapter(link.toString(), a.text().trim(), order = i.toFloat())
             }.also { require(it.size <= 30_000 && it.map { c -> c.id }.distinct().size == it.size) { tr("SF 目录异常") } }
         }
         if (site == PublicNovelSite.IHUABEN) {
-            val url = baseUrl.newBuilder().addPathSegments("book/chapters").useNativePath(rules, "catalogPath")
-                .addPathSegment(validId(bookId)).build()
-            val request = Request.Builder().url(url).header("Referer", bookUrl(bookId).toString()).header("User-Agent", "Mozilla/5.0").build()
-            val data = if (rules != null && !keepSfNative) nativeHttp.json(url) else http.newCall(request).executeCancellable().use { response ->
-                require(response.isSuccessful) { "话本目录请求失败（HTTP ${response.code}）" }
-                SourceResponse.jsonObject(response.readSourceText(6 * 1024 * 1024))
-            }
-            require(data.optInt("code", -1) == 0) { tr("话本未返回公开目录") }
-            val items = data.getJSONArray(rules?.value("catalogListKey", "chapters") ?: "chapters")
-            require(items.length() in 1..30_000) { tr("话本目录为空或过大") }
-            return (0 until items.length()).map { i ->
-                val item = items.getJSONObject(i)
-                require(item.optString("chapterType") == "FREE" && item.optString("status") == "PUBLISHED") {
-                    "此书含付费或非公开章节，不能免登录完整下载；请另选全本公开作品"
-                }
-                require(item.optString("bookId") == bookId) { tr("话本目录归属异常") }
-                val chapter = item.getLong("chapterId")
-                val chapterTitle = item.optString(rules?.value("chapterTitleKey", "title") ?: "title")
-                require(chapter > 0 && chapterTitle.isNotBlank()) { tr("章节标识或标题为空") }
-                ComicChapter(baseUrl.resolve("book/$bookId/$chapter.html")!!.toString(), chapterTitle, order = i.toFloat())
+            // 2026-12：话本 /book/chapters/{id} 接口对免登录请求返回 {"code":1,"msg":"book not exist"}。
+            // 公开目录改为解析 /list/{id}.html（LD+JSON ItemList 含全部章节，含 VIP 标记）作为在线目录；
+            // 整本下载仍由 DownloadInfo/逐章校验严格拒绝含付费或非公开章节的作品。
+            val listUrl = baseUrl.newBuilder().addPathSegment("list").addPathSegment("$bookId.html").build()
+            val html = if (rules != null && !keepSfNative) nativeHttp.html(listUrl).outerHtml()
+                else page(listUrl).outerHtml()
+            val entries = parseIhuabenList(html)
+            require(entries.isNotEmpty()) { tr("话本未返回公开目录") }
+            require(entries.size <= 30_000) { tr("话本目录为空或过大") }
+            return entries.mapIndexed { i, (chapterId, title) ->
+                ComicChapter(baseUrl.resolve("book/$bookId/$chapterId.html")!!.toString(), title, order = i.toFloat())
             }.also { require(it.map { c -> c.id }.distinct().size == it.size) { tr("话本目录有重复章节地址") } }
         }
         val url = if (site == PublicNovelSite.QUANBEN) bookUrl(bookId).newBuilder()
@@ -469,6 +462,34 @@ class PublicNovelSource(
         require(content.isNotBlank()) { tr("全本小说未返回完整目录内容") }
         return Jsoup.parse(content, rootBase.toString())
     }
+    /** 解析话本 /list/{id}.html 的 LD+JSON ItemList：返回 (章节id, 标题) 列表。 */
+    internal fun parseIhuabenList(html: String): List<Pair<String, String>> {
+        val doc = Jsoup.parse(html)
+        val out = mutableListOf<Pair<String, String>>()
+        doc.select("script[type=application/ld+json]").forEach { script ->
+            val raw = script.data()
+            if (!raw.contains("itemListElement")) return@forEach
+            runCatching {
+                val json = JSONObject(raw)
+                val graph = json.optJSONArray("@graph")
+                val items = if (graph != null) {
+                    (0 until graph.length()).mapNotNull { graph.optJSONObject(it)?.optJSONArray("itemListElement") }
+                        .firstOrNull { it.length() > 0 }
+                } else json.optJSONArray("itemListElement")
+                if (items != null) {
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        val url = item.optString("url").trim()
+                        val name = item.optString("name").trim()
+                        val id = Regex("^https?://www\\.ihuaben\\.com/book/[0-9]+/([0-9]+)\\.html$").matchEntire(url)?.groupValues?.get(1)
+                        if (id != null && name.isNotBlank() && out.none { it.first == id }) out += id to name
+                    }
+                }
+            }.onFailure { }
+        }
+        return out
+    }
+
     private fun parseChapters(bookId: String, doc: Document, rules: ManagedNativeNovel? = null): List<ComicChapter> {
         val links = rules?.get("catalog")?.let { doc.select(it) }
             ?: (doc.selectFirst(if (site == PublicNovelSite.CZBOOKS) "#chapter-list" else ".list3")
@@ -500,6 +521,14 @@ class PublicNovelSource(
         val all = mutableListOf<NovelPart>()
         for (number in 1..128) {
             val doc = html(url, rules, keepSfNative)
+            // SFACG 的 VIP/锁定章节页没有 yuedu 正文：给出明确的付费/未公开提示，避免误报为解析异常。
+            if (site == PublicNovelSite.SFACG && doc.selectFirst(rules?.get("reader") ?: ".yuedu") == null) {
+                val pageText = doc.selectFirst("body")?.text().orEmpty()
+                if (listOf("VIP", "付费", "锁定", "登录后", "购买").any { pageText.contains(it, ignoreCase = true) }) {
+                    throw SourceException.ParseError(tr("此章为 VIP 或锁定章节，暂不支持免登录阅读，请换源或选择免费章节"))
+                }
+                throw SourceException.ParseError(tr("SF 未返回章节正文（可能是 VIP 或锁定章节），请换源或选择免费章节"))
+            }
             val next = nextNovelPage(doc, url, first, number)
             all += publicPageParts(doc, url, next != null, rules, keepSfNative)
             if (next == null) {

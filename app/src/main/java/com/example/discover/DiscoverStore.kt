@@ -25,12 +25,21 @@ class DiscoverStore(context: Context, val partition: DiscoverPartition = Discove
         com.example.download.downloadSha256(key.toByteArray()) + ".json")
 
     // All cache operations run on IO. Keep readers, eviction and cleanup across instances serialized.
-    private companion object {
+    companion object {
         const val KEY_BLOCKED_TAGS = "blocked_tags"
         const val KEY_BLOCKED_KEYWORDS = "blocked_keywords"
+        const val KEY_BLOCKED_AUTHORS = "blocked_authors"
         val cacheLock = Any()
         val writes = Array(DiscoverPartition.entries.size) { Mutex() }
         val generations = java.util.concurrent.atomic.AtomicLongArray(DiscoverPartition.entries.size)
+        @Volatile private var sharedInstance: DiscoverStore? = null
+        /** 屏蔽集合两份分区共用一份（漫画分区 prefs），发现页/搜索/书架读同一来源。 */
+        fun sharedStore(context: Context): DiscoverStore =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: DiscoverStore(context.applicationContext, DiscoverPartition.COMIC).also {
+                    sharedInstance = it
+                }
+            }
     }
 
     internal val generation: Long get() = generations.get(partition.ordinal)
@@ -119,10 +128,39 @@ class DiscoverStore(context: Context, val partition: DiscoverPartition = Discove
     }
     fun removeBlockedKeyword(keyword: String) { put(KEY_BLOCKED_KEYWORDS, selection(KEY_BLOCKED_KEYWORDS) - keyword) }
     fun clearBlockedKeywords() { put(KEY_BLOCKED_KEYWORDS, emptySet()) }
+    /* ── Saki Reader：屏蔽作者（搜索/书架按作者整本隐藏） ── */
+    fun blockedAuthors(): Set<String> = selection(KEY_BLOCKED_AUTHORS).map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    fun addBlockedAuthor(author: String) {
+        val a = author.trim(); if (a.isNotEmpty()) put(KEY_BLOCKED_AUTHORS, selection(KEY_BLOCKED_AUTHORS) + a)
+    }
+    fun removeBlockedAuthor(author: String) { put(KEY_BLOCKED_AUTHORS, selection(KEY_BLOCKED_AUTHORS) - author) }
     fun clearBlocked() {
         prefs.edit().remove("blocked").remove("blocked_groups").remove("blocked_labels")
-            .remove(KEY_BLOCKED_TAGS).remove(KEY_BLOCKED_KEYWORDS).apply()
+            .remove(KEY_BLOCKED_TAGS).remove(KEY_BLOCKED_KEYWORDS).remove(KEY_BLOCKED_AUTHORS).apply()
     }
+
+    /** 屏蔽规则跨分区共享：漫画/小说/书架任一处修改，其余入口立即可见。 */
+    fun currentBlockState(): BlockState = BlockState(
+        tags = blockedTags(), keywords = blockedKeywords(), authors = blockedAuthors(),
+        works = blockedWorks().map { it.first }.toSet(),
+    )
+    data class BlockState(val tags: Set<String>, val keywords: Set<String>, val authors: Set<String>, val works: Set<String>) {
+        val isEmpty: Boolean get() = tags.isEmpty() && keywords.isEmpty() && authors.isEmpty() && works.isEmpty()
+        fun isBlocked(book: SearchBook): Boolean {
+            if (works.isNotEmpty()) {
+                val entry = DiscoverEntry(book)
+                val author = book.author.takeIf { it.isNotBlank() && it != "Unknown" && it != "未知作者" }
+                    ?.let(DiscoverEngine::normalize).orEmpty()
+                val titleKey = "title:${DiscoverEngine.normalize(book.title)}|author:$author"
+                if (DiscoverEngine.identity(entry) in works || titleKey in works) return true
+            }
+            return DiscoverBlocking.isBlocked(book, emptyList(), tags, keywords, authors)
+        }
+        fun filter(books: List<SearchBook>): List<SearchBook> =
+            if (tags.isEmpty() && keywords.isEmpty() && authors.isEmpty() && works.isEmpty()) books
+            else books.filterNot(::isBlocked)
+    }
+
     internal data class CachedPage(val entries: List<DiscoverEntry>, val navigation: JSONObject?)
 
     fun readCache(key: String): List<DiscoverEntry> = readPage(key)?.entries.orEmpty()

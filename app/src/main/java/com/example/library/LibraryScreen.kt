@@ -185,6 +185,9 @@ fun LibraryScreen(
     var novelDetailLoading by remember { mutableStateOf(false) }
     var novelDetailError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var showBlockPanel by remember { mutableStateOf(false) }
+    val blockStore = remember { com.example.discover.DiscoverStore.sharedStore(context) }
+    var blockRevision by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(novelDetailBook?.sourceId, novelDetailBook?.id) {
         val book = novelDetailBook ?: return@LaunchedEffect
@@ -523,6 +526,7 @@ fun LibraryScreen(
                 resetSearchPosition()
             }
         }
+        LibraryTopTabChip(tr("屏蔽管理"), false) { showBlockPanel = true }
     }
                 val toolsScroll = rememberScrollState()
             com.example.ui.adaptive.AdaptiveWorkspace(
@@ -1003,7 +1007,95 @@ LibraryLoginDialog(
             )
         }
     }
+    if (showBlockPanel) {
+        LibraryBlockDialog(
+            store = blockStore,
+            onDismiss = { showBlockPanel = false },
+            onChanged = { blockRevision++; viewModel.onBlockRulesChanged() },
+        )
+    }
 }
+}
+
+@Composable
+private fun LibraryBlockDialog(
+    store: com.example.discover.DiscoverStore,
+    onDismiss: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    var revision by remember { mutableStateOf(0) }
+    var keywordInput by remember { mutableStateOf("") }
+    var authorInput by remember { mutableStateOf("") }
+    var tagInput by remember { mutableStateOf("") }
+    val state = remember(revision) { store.currentBlockState() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("屏蔽管理")) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("屏蔽关键词"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = keywordInput, onValueChange = { keywordInput = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("输入要屏蔽的关键词")) },
+                    )
+                    com.example.ui.components.AppActionButton(tr("添加"), {
+                        val v = keywordInput.trim()
+                        if (v.isNotEmpty()) { store.addBlockedKeyword(v); keywordInput = ""; revision++; onChanged() }
+                    }, variant = com.example.ui.components.AppButtonVariant.Primary)
+                }
+                if (state.keywords.isEmpty()) Text(tr("还没有屏蔽关键词"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else state.keywords.forEach { k ->
+                    com.example.ui.components.PullOutTextButton(onClick = { store.removeBlockedKeyword(k); revision++; onChanged() }) {
+                        Text("解除 · $k")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                Text(tr("屏蔽标签"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = tagInput, onValueChange = { tagInput = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("输入要屏蔽的标签")) },
+                    )
+                    com.example.ui.components.AppActionButton(tr("添加"), {
+                        val v = tagInput.trim()
+                        if (v.isNotEmpty()) { store.addBlockedTag(v); tagInput = ""; revision++; onChanged() }
+                    }, variant = com.example.ui.components.AppButtonVariant.Primary)
+                }
+                if (state.tags.isEmpty()) Text(tr("还没有屏蔽标签"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else state.tags.forEach { t ->
+                    com.example.ui.components.PullOutTextButton(onClick = { store.removeBlockedTag(t); revision++; onChanged() }) {
+                        Text("解除 · $t")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                Text(tr("屏蔽作者"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = authorInput, onValueChange = { authorInput = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("输入要屏蔽的作者")) },
+                    )
+                    com.example.ui.components.AppActionButton(tr("添加"), {
+                        val v = authorInput.trim()
+                        if (v.isNotEmpty()) { store.addBlockedAuthor(v); authorInput = ""; revision++; onChanged() }
+                    }, variant = com.example.ui.components.AppButtonVariant.Primary)
+                }
+                if (state.authors.isEmpty()) Text(tr("还没有屏蔽作者"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else state.authors.forEach { a ->
+                    com.example.ui.components.PullOutTextButton(onClick = { store.removeBlockedAuthor(a); revision++; onChanged() }) {
+                        Text("解除 · $a")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            com.example.ui.components.AppActionButton(tr("完成"), onDismiss, variant = com.example.ui.components.AppButtonVariant.Primary)
+        },
+    )
 }
 
 @Composable

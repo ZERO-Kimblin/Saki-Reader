@@ -432,8 +432,15 @@ class SourceViewModel(
         }
     }
 
-    // ── Saki Reader：书源测速 ───────────────────────────────────────────────
-    data class SourceSpeed(val latencyMs: Long? = null, val error: String? = null, val measuredAt: Long = 0L)
+    // ── Saki Reader：书源测速 / 可读性检测 ─────────────────────────────────
+    data class SourceSpeed(
+        val latencyMs: Long? = null,
+        val error: String? = null,
+        val measuredAt: Long = 0L,
+        /** 可读性检测结果：search/detail/chapter 阶段失败原因（null 表示通过）。 */
+        val unreadable: String? = null,
+        val checkedReadable: Boolean = false,
+    )
 
     private val _speedResults = MutableStateFlow<Map<String, SourceSpeed>>(emptyMap())
     val speedResults = _speedResults.asStateFlow()
@@ -446,6 +453,8 @@ class SourceViewModel(
     val speedThreshold = _speedThreshold.asStateFlow()
     private val _speedBlockedCount = MutableStateFlow(0)
     val speedBlockedCount = _speedBlockedCount.asStateFlow()
+    /** 可读性检测：存在 book 结果但取不到章节正文的源。 */
+    val unreadableSources = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** 对所有已启用书源测速：以一次真实搜索耗时作为延迟，超时/失败标记为不可用。 */
     fun testAllSourceSpeeds(keyword: String = "的") {
@@ -491,10 +500,94 @@ class SourceViewModel(
                 if (result.data.isEmpty()) SourceSpeed(latencyMs = ms, error = null, measuredAt = System.currentTimeMillis())
                 else SourceSpeed(latencyMs = ms, error = null, measuredAt = System.currentTimeMillis())
             }
-            result is SourceResult.Error -> SourceSpeed(latencyMs = null, error = tr("不可用"), measuredAt = System.currentTimeMillis())
+            result is SourceResult.Error -> SourceSpeed(
+                latencyMs = null, error = result.exception.message ?: tr("不可用"),
+                measuredAt = System.currentTimeMillis(),
+            )
             else -> SourceSpeed(latencyMs = null, error = tr("不可用"), measuredAt = System.currentTimeMillis())
         }
     }
+
+    /**
+     * 可读性检测（搜索 → 详情 → 目录 → 首章正文）。用于定位「能搜到但读不了」的源。
+     * 二次修改 + 章节接口因源而异，统一用真实路径验证，且不修改用户设置。
+     */
+    fun checkSourceReadability(keyword: String = "凡人") {
+        if (!_speedTesting.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val sources = sourceManager.allSources.value
+                    .filter { (sourceManager.enabledStates.value[it.id] ?: true) && it.id !in sourceManager.pausedOfficialSourceIds.value }
+                _speedProgress.value = 0 to sources.size
+                val sem = Semaphore(4)
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                val found = mutableMapOf<String, String>()
+                kotlinx.coroutines.coroutineScope {
+                    sources.forEach { source ->
+                        launch {
+                            sem.withPermit {
+                                val problem = try { probeReadable(source, keyword) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Throwable) { e.message ?: tr("不可用") }
+                                if (problem != null) {
+                                    synchronized(found) { found[source.id] = problem }
+                                    _speedResults.update { it + (source.id to SourceSpeed(
+                                        latencyMs = null, error = problem, measuredAt = System.currentTimeMillis(),
+                                        unreadable = problem, checkedReadable = true,
+                                    )) }
+                                } else {
+                                    _speedResults.update { it + (source.id to SourceSpeed(
+                                        latencyMs = 1L, error = null, measuredAt = System.currentTimeMillis(),
+                                        unreadable = null, checkedReadable = true,
+                                    )) }
+                                }
+                                _speedProgress.value = done.incrementAndGet() to sources.size
+                            }
+                        }
+                    }
+                }
+                unreadableSources.value = found.toMap()
+            } finally {
+                _speedTesting.value = false
+            }
+        }
+    }
+
+    private suspend fun probeReadable(source: BookSource, keyword: String): String? {
+        val deadline = 25_000L
+        val search = withTimeoutOrNull(deadline) { runCatching { source.search(keyword) }.getOrNull() }
+            ?: return tr("搜索超时")
+        val books = when (search) {
+            is SourceResult.Success -> search.data
+            is SourceResult.Error -> return search.exception.message ?: tr("搜索失败")
+            else -> return tr("搜索失败")
+        }
+        if (books.isEmpty()) return tr("搜索无结果")
+
+        // 文字源：尽量拿到详情 + 章节；漫画/JS 源只验证搜索与详情，避免误报。
+        val first = books.first()
+        val detail = withTimeoutOrNull(deadline) { runCatching { source.getDetail(first.id) }.getOrNull() }
+        if (detail is SourceResult.Error) {
+            val msg = detail.exception.message.orEmpty()
+            if (msg.contains("不支持") || msg.contains("不存在", true)) return null
+            return tr("详情不可读：") + (msg.ifBlank { tr("不可用") })
+        }
+        val needsText = source.capabilities.supportOnlineText && !source.capabilities.supportDownload
+        if (!needsText) return null
+        val chapters = withTimeoutOrNull(deadline) { runCatching { (source as? ComicSource)?.getChapters(first.id) }.getOrNull() }
+        val list = when (chapters) {
+            is SourceResult.Success -> chapters.data
+            is SourceResult.Error -> return tr("目录不可读：") + (chapters.exception.message ?: tr("不可用"))
+            else -> return null
+        }
+        val chapter = list.firstOrNull() ?: return tr("目录为空")
+        val text = withTimeoutOrNull(deadline) { runCatching { (source as? ComicSource)?.getChapterText(chapter.id) }.getOrNull() }
+        return when (text) {
+            is SourceResult.Success -> if (text.data.isBlank()) tr("正文为空") else null
+            is SourceResult.Error -> tr("正文不可读：") + (text.exception.message ?: tr("不可用"))
+            else -> tr("正文超时")
+        }
+    }
+
 
     /** 正常值上限：以成功响应的中位延迟为基准，超过 2 倍且不短于 1.5 秒视为异常慢。 */
     private fun normalThreshold(latencies: List<Long>): Long {

@@ -37,4 +37,16 @@ class DiscoverBlockingTest {
         val book = comic("作品", tags = emptyList())
         assertTrue(DiscoverBlocking.isBlocked(book, listOf("连载中"), setOf("连载中"), emptySet()))
     }
+
+    @Test fun blockedAuthorHidesAllBooksByThatAuthor() {
+        val book = comic("任意书名", author = "张三")
+        assertTrue(DiscoverBlocking.filterBooks(listOf(book), emptySet(), emptySet(), setOf("张三")).isEmpty())
+        assertFalse(DiscoverBlocking.filterBooks(listOf(book), emptySet(), emptySet(), setOf("李四")).isEmpty())
+    }
+
+    @Test fun keywordAlsoMatchesDiscoverTags() {
+        val book = comic("普通标题", tags = listOf("校园", "恋爱"))
+        assertTrue(DiscoverBlocking.filterBooks(listOf(book), emptySet(), setOf("校园")).isEmpty())
+        assertFalse(DiscoverBlocking.filterBooks(listOf(book), emptySet(), setOf("奇幻")).isEmpty())
+    }
 }

@@ -647,6 +647,21 @@ class LibraryViewModel private constructor(
         if (_aggregateMode.value) aggregateSearch(keyword) else search(keyword)
     }
 
+    /** 全局屏蔽（标签/关键词/作者/作品）——搜索、书架过滤共用同一份。 */
+    private val blockStore: com.example.discover.DiscoverStore
+        get() = com.example.discover.DiscoverStore.sharedStore(getApplication<Application>())
+    private val _blockState = MutableStateFlow(com.example.discover.DiscoverStore.BlockState(emptySet(), emptySet(), emptySet(), emptySet()))
+    val blockState = _blockState.asStateFlow()
+    private fun refreshBlockState() { _blockState.value = blockStore.currentBlockState() }
+    internal fun blockFilter(books: List<SearchBook>): List<SearchBook> = _blockState.value.filter(books)
+
+    /** 屏蔽规则变化后（屏蔽管理面板关闭等）重刷搜索结果与书架。 */
+    fun onBlockRulesChanged() {
+        refreshBlockState()
+        val keyword = lastSubmittedKeyword
+        if (!keyword.isNullOrBlank()) resumeSearchAfterModeSwitch()
+    }
+
     fun pickLibrarySearchAggregate(kind: String) {
         require(kind == "comic" || kind == "novel")
         pendingSearchSelection = null
@@ -783,9 +798,13 @@ class LibraryViewModel private constructor(
                 LibraryUiState.AggregateGroup(source.id, source.name, emptyList(), null, loading = true)
             }, running = true)
             val runner = if (novel) novelAggregateSearch else comicAggregateSearch
+            refreshBlockState()
             runner.searchExpanded(sources, keyword, keywordExpansion(keyword, forceKeywordRefresh) { seq == aggregateSearchSeq }) { group ->
-                if (seq == aggregateSearchSeq) _uiState.update { current ->
-                    if (current is LibraryUiState.AggregateResults) current.withComicSearchGroup(group) else current
+                if (seq == aggregateSearchSeq) {
+                    val filtered = group.copy(books = blockFilter(group.books))
+                    _uiState.update { current ->
+                        if (current is LibraryUiState.AggregateResults) current.withComicSearchGroup(filtered) else current
+                    }
                 }
             }
         }
@@ -810,9 +829,10 @@ class LibraryViewModel private constructor(
                 retryAggregateGroup(source, keyword, aliases, mode, failed, runner,
                     current = ::current, activeSource = ::activeSource,
                 ) { replacement ->
+                    val visible = replacement.copy(books = blockFilter(replacement.books))
                     _uiState.update { currentState ->
                         if (current()) (currentState as? LibraryUiState.AggregateResults)
-                            ?.replaceRetryGroup(replacement) ?: currentState else currentState
+                            ?.replaceRetryGroup(visible) ?: currentState else currentState
                     }
                 }
             } finally {
@@ -1147,15 +1167,17 @@ class LibraryViewModel private constructor(
             startKeywordPreview(keyword)
             val collected = ArrayList<SearchBook>(32)
             var firstError: SourceException? = null
+            refreshBlockState()
             singleSourceSearch.searchExpanded(
                 listOf(source), keyword, keywordExpansion(keyword, forceKeywordRefresh) { requestSeq == searchRequestSeq },
             ) { group ->
                 if (requestSeq == searchRequestSeq) {
+                    val visible = blockFilter(group.books)
                     collected.clear()
-                    collected.addAll(group.books)
+                    collected.addAll(visible)
                     firstError = group.error?.let { group.failure ?: SourceException.NetworkError(it) }
-                    if (group.books.isNotEmpty()) {
-                        _uiState.value = LibraryUiState.SearchResults(group.books, loading = group.loading)
+                    if (visible.isNotEmpty()) {
+                        _uiState.value = LibraryUiState.SearchResults(visible, loading = group.loading)
                     }
                 }
             }

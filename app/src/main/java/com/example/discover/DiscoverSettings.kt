@@ -68,8 +68,10 @@ fun DiscoverSettings(partition: DiscoverPartition? = null, onDismissRequest: () 
             val blocked = store.blockedWorks()
             val blockedTags = store.blockedTags()
             val blockedKeywords = store.blockedKeywords()
+            val blockedAuthors = store.blockedAuthors()
             var tagInput by remember { mutableStateOf("") }
             var keywordInput by remember { mutableStateOf("") }
+            var authorInput by remember { mutableStateOf("") }
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("屏蔽作品"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -77,6 +79,25 @@ fun DiscoverSettings(partition: DiscoverPartition? = null, onDismissRequest: () 
                 blocked.forEach { (key, title) ->
                     PullOutTextButton(onClick = { store.unblock(key) }) {
                         Text("解除 · $title")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+                Text(tr("屏蔽作者"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = authorInput, onValueChange = { authorInput = it },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        label = { Text(tr("输入要屏蔽的作者")) },
+                    )
+                    AppActionButton(tr("添加"), {
+                        val value = authorInput.trim()
+                        if (value.isNotEmpty()) { store.addBlockedAuthor(value); authorInput = "" }
+                    }, variant = AppButtonVariant.Primary)
+                }
+                if (blockedAuthors.isEmpty()) Text(tr("还没有屏蔽作者"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else blockedAuthors.forEach { author ->
+                    PullOutTextButton(onClick = { store.removeBlockedAuthor(author) }) {
+                        Text("解除 · $author")
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))

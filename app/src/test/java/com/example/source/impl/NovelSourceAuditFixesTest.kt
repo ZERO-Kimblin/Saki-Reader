@@ -211,6 +211,7 @@ class NovelSourceAuditFixesTest {
             val html = when (path) {
                 "/b/999/" -> """<h1 class="book_newtitle">SF试读作品</h1><div class="book_info3">测试作者 / 连载</div><div class="book_Profile">简介内容</div>"""
                 "/i/999/" -> """<div class="mulu_list"><a href="/c/1001/"><span class="icon-lock2">VIP</span>第10章</a></div>"""
+                "/c/1001/" -> """<div class="content"><div class="yuedu">此章为 VIP 锁定章节，请登录后阅读</div></div>"""
                 else -> error("Unexpected URL $path")
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -219,20 +220,18 @@ class NovelSourceAuditFixesTest {
         val sfacg = PublicNovelSource(context, PublicNovelSite.SFACG, client = sfClient)
         val detail = value(sfacg.getDetail("999"))
         assertEquals("SF试读作品", detail.title)
-        assertTrue(detail.novelInfo?.notice.orEmpty().contains("VIP"))
-        assertTrue(sfacg.getChapters("999") is SourceResult.Error)
+        // 在线目录可用（VIP 章节仍展示、可翻页阅读）；整本下载仍被拒绝。
+        val sfToc = sfacg.getChapters("999")
+        assertTrue("SF toc should succeed, got $sfToc", sfToc is SourceResult.Success)
+        assertEquals(1, (sfToc as SourceResult.Success).data.size)
+        // 已锁定的 VIP 章节没有公开正文，阅读时应显式报错而非静默为空。
+        assertTrue(sfacg.getChapterText("https://m.sfacg.com/c/1001/") is SourceResult.Error)
 
         val ihClient = OkHttpClient.Builder().addInterceptor { chain ->
             val path = chain.request().url.encodedPath
             val body = when (path) {
                 "/book/888.html" -> """<h1>话本测试书</h1><a href="https://user.ihuaben.com/123">作者B</a><div class="bookintro">简介</div>"""
-                "/book/chapters/888" -> JSONObject().put("code", 0).put(
-                    "chapters",
-                    JSONArray().put(
-                        JSONObject().put("chapterType", "VIP").put("status", "PUBLISHED")
-                            .put("bookId", "888").put("chapterId", 1).put("title", "第1章")
-                    )
-                ).toString()
+                "/list/888.html" -> """<html><script type="application/ld+json">{"@graph":[{"@type":"ItemList","itemListElement":[{"@type":"ListItem","position":1,"name":"VIP1","url":"https://www.ihuaben.com/book/888/1001.html"},{"@type":"ListItem","position":2,"name":"VIP2","url":"https://www.ihuaben.com/book/888/1002.html"}]}]}</script></html>"""
                 else -> error("Unexpected URL $path")
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -242,7 +241,10 @@ class NovelSourceAuditFixesTest {
         val ihDetail = value(ihuaben.getDetail("888"))
         assertEquals("话本测试书", ihDetail.title)
         assertTrue(ihDetail.novelInfo?.notice.orEmpty().contains("付费"))
-        assertTrue(ihuaben.getChapters("888") is SourceResult.Error)
+        // 在线目录可用（含 VIP 章节），整本下载仍由逐章校验拒绝。
+        val ihToc = ihuaben.getChapters("888")
+        assertTrue(ihToc is SourceResult.Success)
+        assertEquals(listOf("VIP1", "VIP2"), (ihToc as SourceResult.Success).data.map { it.title })
     }
 
     @Test

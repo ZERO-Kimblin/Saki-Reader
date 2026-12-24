@@ -173,11 +173,11 @@ class AliceSwEndpoints(
     companion object {
         /** 站点自报的线路，按实测 API 可达性与稳定性排序；全部不可用时才会去发布页找新域名。 */
         val PRESET_HOSTS = listOf(
-            "alicesw4.homes",   // 实测稳定 200（API + 票据 + 正文）
-            "alicesw5.homes",   // 实测稳定 200
-            "alicesw2.homes",   // 实测 200
-            "alicesw6.homes",   // 实测 200
-            "www.alicesw.tw",   // 台湾线路，实测 200
+            "alicesw5.homes",   // 2026-12 实测 200（API + 票据 + 正文）
+            "alicesw2.homes",   // 2026-12 实测 200
+            "alicesw4.homes",   // 2026-12 实测不可达，降级备选
+            "alicesw6.homes",   // 2026-12 实测不可达，降级备选
+            "www.alicesw.tw",   // 台湾线路，2026-12 实测不可达
             "alicesw1.homes",   // 大陆备用地址，部分节点偶发 403，降级备选
             "www.alicesw.com"   // 官方海外永久地址，保留给墙外/代理网络
         )
