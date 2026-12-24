@@ -197,6 +197,31 @@ fun RefShelfScreen(
     val totalCount = filteredBooks.size + filteredFavs.size
     val gridState = rememberLazyGridState()
 
+    // ── 3D 书架需要把「在线收藏」也合成 Book 一起呈现 ──
+    // 收藏条目没有 Int id，用负数 id 编码（-1, -2, …），并维护 id → FavoriteItem 反查表，
+    // 点击时据此路由到 onOpenFavorite 而非 onOpenBook。
+    val favBookById: Map<Int, FavoriteItem> = remember(filteredFavs) {
+        filteredFavs.mapIndexed { i, item -> (-(i + 1)) to item }.toMap()
+    }
+    val favBooks: List<Book> = remember(filteredFavs, isComic) {
+        filteredFavs.mapIndexed { i, item ->
+            val f = item.favorite
+            Book(
+                id = -(i + 1),
+                title = f.title,
+                author = f.author,
+                filePath = "",
+                coverUri = f.effectiveCoverPath,
+                contentType = if (isComic) "COMIC" else "NOVEL",
+                sourceId = f.sourceId,
+                comicId = f.comicId,
+                addedTime = f.favoritedAt,
+                lastReadTime = item.progress?.lastReadAt ?: f.favoritedAt,
+            )
+        }
+    }
+    val shelf3dBooks: List<Book> = remember(filteredBooks, favBooks) { filteredBooks + favBooks }
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         state = gridState,
@@ -360,12 +385,15 @@ fun RefShelfScreen(
             }
         }
 
-        // ── 3D 书架：分类行最右按钮开启后，本地书以立体书架（ArchiveShelf）呈现 ──
-        if (use3d && filteredBooks.isNotEmpty()) {
+        // ── 3D 书架：分类行最右按钮开启后，本地书 + 在线收藏一起以立体书架（ArchiveShelf）呈现 ──
+        if (use3d && shelf3dBooks.isNotEmpty()) {
             item(key = "ref_shelf_3d", span = { GridItemSpan(maxLineSpan) }) {
                 com.example.ui.wenku.ArchiveShelf(
-                    books = filteredBooks,
-                    onBookClick = { book -> onOpenBook(book) },
+                    books = shelf3dBooks,
+                    onBookClick = { book ->
+                        val fav = if (book.id < 0) favBookById[book.id] else null
+                        if (fav != null) onOpenFavorite(fav) else onOpenBook(book)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     scopeKey = "ref_shelf:$selectedCategory:$kind",
                     onShowAll = { onToggle3d(false) },
@@ -386,8 +414,8 @@ fun RefShelfScreen(
                 badge = if (book.sourceId.isNullOrBlank()) tr("本地") else tr("本地"),
             )
         }
-        // ── 在线收藏（书架中的在线条目；封面下方两行书名；3D 模式下也在立体书架下方保留）──
-        items(filteredFavs, key = { "f-${it.key}" }) { item ->
+        // ── 在线收藏（书架中的在线条目；封面下方两行书名；3D 模式下已并入立体书架，此处隐藏避免重复）──
+        if (!use3d) items(filteredFavs, key = { "f-${it.key}" }) { item ->
             RefShelfCard(
                 title = item.favorite.title,
                 coverModel = item.favorite.localThumbPath?.takeIf { it.isNotBlank() } ?: item.favorite.coverUrl,

@@ -218,8 +218,8 @@ fun <T : Any> WenkuPlaneTabSwitcher(
             else live.slot.toInt()..kotlin.math.ceil(live.slot).toInt()
         }
     }
-    val lower = pair?.let { drag?.items?.get(it.first) }
-    val upper = pair?.takeIf { it.first != it.last }?.let { drag?.items?.get(it.last) }
+    val lower = pair?.let { drag?.items?.getOrNull(it.first) }
+    val upper = pair?.takeIf { it.first != it.last }?.let { drag?.items?.getOrNull(it.last) }
     val panes = when {
         lower != null && upper != null -> visited + lower + upper + targetState
         lower != null -> visited + lower + targetState
@@ -229,45 +229,57 @@ fun <T : Any> WenkuPlaneTabSwitcher(
     if (panes != visited) SideEffect { visited = panes }
 
     LaunchedEffect(targetState, reduceMotion, drag, tracking) {
-        if (reduceMotion) {
-            drag?.clear()
-            visited = visited + targetState
+        // 快速连续切页时动画状态机可能被反复取消/重建：任何非取消异常都不应让整机闪退，
+        // 收敛到「直接落到目标页」的稳定状态即可。
+        try {
+            if (reduceMotion) {
+                drag?.clear()
+                visited = visited + targetState
+                settled = targetState
+                transition = null
+                return@LaunchedEffect
+            }
+
+            if (tracking != null && drag != null) {
+                // Do not replay a 420ms cut when a drag commits. The release starts exactly
+                // at the last finger slot and carries the velocity in logical slots/second.
+                settled = targetState
+                transition = null
+                drag.settle(tracking, targetState)
+                return@LaunchedEffect
+            }
+            val running = transition
+            if (running != null && targetState != running.from && targetState != running.to) {
+                // A third tab starts from a complete pane; keep both current planes until then.
+                // A third tab must not force a one-frame visit to the abandoned destination.
+                settled = if (running.progress.value < .5f) running.from else running.to
+                transition = null
+            }
+
+            val cold = targetState !in visited
+            val current = transition ?: run {
+                if (targetState == settled) return@LaunchedEffect
+                visited = visited + targetState
+                WenkuTabTransition(settled, targetState, direction(settled, targetState))
+                    .also { transition = it }
+            }
+            // When the user taps the previous tab, reverse the existing cut in place. No pane
+            // swaps roles, goes offstage, or borrows the old animation's clock between frames.
+            if (cold) androidx.compose.runtime.withFrameNanos { }
+            val end = if (targetState == current.to) 1f else 0f
+            val duration = (WenkuMotion.ENTER_MS * abs(end - current.progress.value)).roundToInt()
+            current.progress.animateTo(end, tween(duration, easing = LinearEasing))
             settled = targetState
             transition = null
-            return@LaunchedEffect
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (t: Throwable) {
+            runCatching {
+                settled = targetState
+                transition = null
+                drag?.clear()
+            }
         }
-
-        if (tracking != null && drag != null) {
-            // Do not replay a 420ms cut when a drag commits. The release starts exactly
-            // at the last finger slot and carries the velocity in logical slots/second.
-            settled = targetState
-            transition = null
-            drag.settle(tracking, targetState)
-            return@LaunchedEffect
-        }
-        val running = transition
-        if (running != null && targetState != running.from && targetState != running.to) {
-            // A third tab starts from a complete pane; keep both current planes until then.
-            // A third tab must not force a one-frame visit to the abandoned destination.
-            settled = if (running.progress.value < .5f) running.from else running.to
-            transition = null
-        }
-
-        val cold = targetState !in visited
-        val current = transition ?: run {
-            if (targetState == settled) return@LaunchedEffect
-            visited = visited + targetState
-            WenkuTabTransition(settled, targetState, direction(settled, targetState))
-                .also { transition = it }
-        }
-        // When the user taps the previous tab, reverse the existing cut in place. No pane
-        // swaps roles, goes offstage, or borrows the old animation's clock between frames.
-        if (cold) androidx.compose.runtime.withFrameNanos { }
-        val end = if (targetState == current.to) 1f else 0f
-        val duration = (WenkuMotion.ENTER_MS * abs(end - current.progress.value)).roundToInt()
-        current.progress.animateTo(end, tween(duration, easing = LinearEasing))
-        settled = targetState
-        transition = null
     }
 
     val tabBackground = if (com.example.ui.LocalAppBackgroundActive.current) Color.Transparent

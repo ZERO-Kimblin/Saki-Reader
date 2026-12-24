@@ -1378,19 +1378,26 @@ class MainActivity : ComponentActivity() {
                             val selectTab: (Int) -> Unit = select@{ tab ->
                                 // 范围校验：任何越界 tab 值都忽略（防止动画/状态竞争导致的下标越界崩溃）
                                 if (tab !in tabItems.indices) return@select
-                                // 快速连续点击 Dock 防抖（180ms 内忽略重复点击，避免页面反复重建/切页崩溃）
+                                // 快速连续点击 Dock 防抖：仅忽略「同一目标」的重复点击，
+                                // 不同 tab 之间的快速切换不再被 180ms 吞掉（吞掉反而造成
+                                // 页面状态与 Dock 视觉不一致，配合切页动画引发崩溃）。
                                 val nowMs = android.os.SystemClock.elapsedRealtime()
-                                if (nowMs - lastTabTapMs < 180L && tab != selectedTab) return@select
-                                if (tab == selectedTab) return@select
+                                if (tab == selectedTab) {
+                                    lastTabTapMs = nowMs
+                                    return@select
+                                }
+                                if (nowMs - lastTabTapMs < 80L) return@select
                                 lastTabTapMs = nowMs
-                                if (tab == 0) {
-                                    val now = android.os.SystemClock.elapsedRealtime()
-                                    if (lastDiscoverTap > 0L && now - lastDiscoverTap in 1..400) { discoverRefreshRequest++; lastDiscoverTap = 0L }
-                                    else lastDiscoverTap = now
-                                } else lastDiscoverTap = 0L
-                                // 点 Dock「书架」总是回到本地书架（云端收藏夹由书架页顶部「云」胶囊切换）
-                                if (tab == 1) shelfShowsCloud = false
-                                selectedTab = tab
+                                runCatching {
+                                    if (tab == 0) {
+                                        val now = android.os.SystemClock.elapsedRealtime()
+                                        if (lastDiscoverTap > 0L && now - lastDiscoverTap in 1..400) { discoverRefreshRequest++; lastDiscoverTap = 0L }
+                                        else lastDiscoverTap = now
+                                    } else lastDiscoverTap = 0L
+                                    // 点 Dock「书架」总是回到本地书架（云端收藏夹由书架页顶部「云」胶囊切换）
+                                    if (tab == 1) shelfShowsCloud = false
+                                    selectedTab = tab
+                                }
                             }
                             PullOutVisibility(
                                 visible = showNavigation,

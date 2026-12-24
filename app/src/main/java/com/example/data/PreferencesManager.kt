@@ -416,11 +416,13 @@ class PreferencesManager(context: Context) {
     }
 
     var hasSeenOnboarding: Boolean
-        get() = prefs.getBoolean("has_seen_onboarding", false)
+        // 默认 true：已去掉首次进入的引导页，直接进入主界面（历史用户若未写过该键也视为已看过）
+        get() = prefs.getBoolean("has_seen_onboarding", true)
         set(value) = prefs.edit().putBoolean("has_seen_onboarding", value).apply()
 
     var hasSeenWelcome: Boolean
-        get() = prefs.getBoolean("has_seen_welcome", false)
+        // 默认 true：已去掉书库首次进入的欢迎引导页，直接进入书库主界面
+        get() = prefs.getBoolean("has_seen_welcome", true)
         set(value) = prefs.edit().putBoolean("has_seen_welcome", value).apply()
 
     var hasConfiguredSource: Boolean

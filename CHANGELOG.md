@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.4.15（Saki Reader · Liquid Glass 3.1）
+
+- **3D 书架显示在线收藏**：书架切到 3D 模式时，除本地书外在书架收藏（含发现页/详情页收藏的在线作品）也会合成为立体书脊一并显示（收藏条目用负数 id 映射，点击仍按收藏路由打开作品详情），3D 模式下不再重复渲染平面收藏卡片。
+- **去掉首次进入引导**：App 启动不再进入 `OnboardingScreen` 引导页、书库页不再弹出 `LibraryWelcomeScreen` 欢迎引导，首次启动直接进入主界面/书库（`hasSeenOnboarding`、`hasSeenWelcome` 默认值改为已看过）。
+- **快速切换页面闪退加固**：`WenkuPlaneTabSwitcher` 切页动画协程对快速连续切页的异常状态竞争做兜底（非取消异常收敛到目标页；拖拽槽位 `getOrNull` 防越界）；Dock 切页防抖改为仅忽略同一目标重复点击（不同 tab 快速切换不再被吞掉），状态变更 `runCatching` 保护。
+
 ## 1.4.9（Saki Reader · Liquid Glass 3.1）
 
 - **Legado 书源引擎重写（移植 AzukiReader 规则语义）**：新增 `LegadoAnalyzer` / `LegadoEngine`，Legado 书源不再压成简化 CSS，而是按 AzukiReader 的 AnalyzeRule / AnalyzeByJSoup / AnalyzeByJSonPath / AnalyzeUrl 语义完整求值：默认规则段（class/tag/id/text/children、索引 0/-1/!0/[0,1]/[1:5]）、`@css:`、`@xpath:`（含 /text()、/@href、/@src 后缀）、JSONPath（`$.a.b[*].c` 与 `$..name` 递归下降）、`&&` / `||` / `%%` 连接符、`##` 正则替换、`@js:` 与 `<js>`（QuickJS 沙箱），以及 URL 模板（`{{key}}` / `{{page}}` / base64 / encodeURI / 算术、`,{"method":"POST","body":...}` 选项）。`JsonBookSource` 的搜索/发现/详情/目录/正文/图片全部走新引擎；导入器不再把含 JS 模板 URL 的 Legado 源误判为不可导入，并保留 `ruleExplore` 原始规则。
