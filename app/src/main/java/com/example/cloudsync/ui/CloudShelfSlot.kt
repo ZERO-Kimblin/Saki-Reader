@@ -128,56 +128,40 @@ fun CloudShelfSlot(
                     }
                 }
             }
-            // 首次加载失败自动重试 2 次；每次重试前重新恢复会话/用账密重登
-            var result: Result<List<RemoteFavorite>>? = null
-            var lastError: Throwable? = null
-            for (attempt in 0 until 3) {
-                if (attempt > 0) {
-                    kotlinx.coroutines.delay(600L * attempt)
-                    if (creds.isNotEmpty()) {
-                        withContext(Dispatchers.IO) { runCatching { api.restoreSession(creds) } }
-                        if (!restored) {
-                            val user = creds["username"].orEmpty()
-                            val pass = creds["password"].orEmpty()
-                            if (user.isNotBlank() && pass.isNotBlank()) {
-                                restored = withContext(Dispatchers.IO) { runCatching { api.login(user, pass) }.isSuccess }
+            // 失败不自动反复重试：只拉一次，失败/异常时展示错误与手动「重试」按钮。
+            val cached = cachedFavorites.map { c ->
+                RemoteFavorite(
+                    comicId = c.comicId, title = c.title, coverUrl = c.coverUrl,
+                    folderId = c.folderSyncId, favoritedAt = c.remoteUpdatedAt,
+                )
+            }
+            if (!restored) {
+                if (cached.isNotEmpty()) { items = cached; error = "" }
+                else { items = emptyList(); error = tr("登录已失效，请重新登录") }
+            } else {
+                val r = withContext(Dispatchers.IO) { api.fetchRemoteFavorites() }
+                    ?: Result.failure(CloudApiError.Business("加载云端收藏失败"))
+                r.fold(
+                    onSuccess = { remote ->
+                        // 远端偶发返回空列表时优先展示上次同步缓存，避免先闪“空收藏夹”
+                        if (remote.isEmpty() && cached.isNotEmpty()) items = cached
+                        else items = remote
+                        error = ""
+                    },
+                    onFailure = { e ->
+                        if (cached.isNotEmpty()) {
+                            items = cached
+                            error = ""
+                        } else {
+                            items = emptyList()
+                            error = when (e) {
+                                is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
+                                else -> e.message ?: tr("加载云端收藏失败")
                             }
                         }
-                    }
-                }
-                if (!restored) {
-                    result = Result.failure(CloudApiError.Unauthorized("未登录"))
-                    break
-                }
-                val r = withContext(Dispatchers.IO) { runCatching { api.fetchRemoteFavorites() }.getOrNull() }
-                    ?: Result.failure<List<RemoteFavorite>>(CloudApiError.Business("加载云端收藏失败"))
-                if (r.isSuccess) { result = r; lastError = null; break }
-                lastError = r.exceptionOrNull()
-                if (lastError is CloudApiError.Unauthorized) break
+                    },
+                )
             }
-            val finalResult = result ?: Result.failure(lastError ?: CloudApiError.Business("加载云端收藏失败"))
-            finalResult.fold(
-                onSuccess = { items = it; error = "" },
-                onFailure = { e ->
-                    // 远程拉取失败/为空时，回退到上次云端同步缓存，不让页面变成“空收藏夹”
-                    val fallback = cachedFavorites.map { c ->
-                        RemoteFavorite(
-                            comicId = c.comicId, title = c.title, coverUrl = c.coverUrl,
-                            folderId = c.folderSyncId, favoritedAt = c.remoteUpdatedAt,
-                        )
-                    }
-                    if (fallback.isNotEmpty()) {
-                        items = fallback
-                        error = ""
-                    } else {
-                        items = emptyList()
-                        error = when (e) {
-                            is CloudApiError.Unauthorized -> tr("登录已失效，请重新登录")
-                            else -> e.message ?: tr("加载云端收藏失败")
-                        }
-                    }
-                },
-            )
             loadedSource = source.id
         } finally {
             loading = false
@@ -274,8 +258,6 @@ fun CloudShelfSlot(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(tr("正在加载云端收藏…"), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(6.dp))
-                    Text(tr("首次加载失败会自动重试 2 次"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
                 }
             }
         } else if (error.isNotBlank()) {

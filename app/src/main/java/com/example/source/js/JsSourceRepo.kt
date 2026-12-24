@@ -1220,9 +1220,38 @@ function __sakiChapterJson(doc, html) {
      * 仅在全部线路都限流时才做一次有上限的等待并重试。
      */
     /**
-     * 拷贝漫画详情/目录/章节/取图全部走 networkGet；210 是站点单线路限流，
-     * 在同域名死等 40s 只会继续失败。这里在 networkGet 层统一按候选线路轮换，
-     * 命中 200 后把可用域名持久化，避免详情页先于 loadEp 抛出 Invalid status code: 210。
+     * 拷贝漫画 210 的真正根因是反盗版签名拦截：上游 COPY/3.0.6 头里的
+     * x-auth-signature / umstring 会触发「請到官網更新最新APP…等待1小時」。
+     * Breeze-plugin-copyComic 使用干净的 Web 头（version 2025.05.09 + Origin 2025copy.com）
+     * 可以稳定拿到 200。这里整体替换 get headers()，保留真实登录 token。
+     */
+    private fun patchCopyMangaHeaders(script: String): String {
+        val start = script.indexOf("    get headers() {")
+        if (start < 0) return script
+        val end = script.indexOf("\n    }", start)
+        if (end <= start) return script
+        val replacement = """
+    get headers() {
+        let token = this.loadData("token");
+        return {
+            "Accept": "application/json",
+            "Accept-Language": "en-US,en;q=0.9,zh-TW;q=0.8,zh;q=0.7",
+            "version": "2025.05.09",
+            "Origin": "https://2025copy.com",
+            "region": "0",
+            "webp": "0",
+            "platform": "1",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.5735.196 Mobile Safari/537.36 iDOKit/1.0.0 RSSX/1.0.0",
+            ...(token ? { "authorization": "Token " + token } : {})
+        };
+    }
+        """.trimIndent()
+        return script.substring(0, start) + replacement + script.substring(end + "\n    }".length)
+    }
+
+    /**
+     * 拷贝漫画详情/目录/章节/取图全部走 networkGet；命中 210（反盗版/线路限制）时
+     * 立即按 Breeze 的候选线路池轮换，命中 200 后把可用域名持久化。
      */
     private fun patchCopyMangaNetworkGet(script: String): String {
         val start = script.indexOf("    async networkGet(url, headers) {")
@@ -1233,7 +1262,7 @@ function __sakiChapterJson(doc, html) {
     async networkGet(url, headers) {
         try {
             const match = /^https?:\/\/[^/]+(\/.*)$/.exec(String(url || ""));
-            if (!match) return await Network.get(url, headers);
+            if (!match || !match[1].startsWith("/api/v3/")) return await Network.get(url, headers);
             const path = match[1];
             const hosts = [];
             const pushHost = (h) => {
@@ -1243,37 +1272,30 @@ function __sakiChapterJson(doc, html) {
             };
             pushHost(this.loadData("_api_url"));
             try { pushHost(this.apiUrl); } catch (_) {}
-            for (const h of ["api.copy202601.com", "api.copy2000.online", "api.2026copy.com", "api.mangacopy.com", "api.copy-manga.com"]) {
-                pushHost("https://" + h);
-            }
+            for (const h of [
+                "api.copy202601.com", "api.copy2000.online", "api.mangacopy.com",
+                "api.copy3000.com", "api.2026copy.com", "api.2025copy.com",
+                "api.copy-manga.com", "mapi.copy20.com", "mapi.copy2000.site",
+                "mapi.hotmangasd.com", "api.manga2025.com", "mapi.hotmangasf.com",
+                "mapi.hotmangasg.com", "mapi.elfgjfghkk.club", "mapi.fgjfghkk.club",
+                "mapi.fgjfghkkcenter.club"
+            ]) pushHost("https://" + h);
             let last = null;
-            let waitMs = 0;
-            for (let round = 0; round < 2; round++) {
-                for (let i = 0; i < hosts.length; i++) {
-                    try {
-                        const res = await Network.get(hosts[i] + path, headers);
-                        if (res && res.status === 200) {
-                            this.saveData("_api_url", hosts[i]);
-                            try { this.settings.base_url = hosts[i].replace(/^https:\/\//, ""); } catch (_) {}
-                            return res;
-                        }
+            for (let i = 0; i < hosts.length; i++) {
+                try {
+                    const res = await Network.get(hosts[i] + path, headers);
+                    if (!res) continue;
+                    if (res.status === 210 || res.status === 200 && /"code"\s*:\s*210/.test(String(res.body || ""))) {
                         last = res;
-                        if (res && res.status === 210) {
-                            let wait = 40000;
-                            try {
-                                const m = String(res.body || "").match(/(\d+)\s*seconds/);
-                                if (m) wait = Math.min(parseInt(m[1], 10) * 1000, 12000);
-                            } catch (_) {}
-                            waitMs = Math.max(waitMs, wait);
-                            continue;
-                        }
-                        if (res) return res;
-                    } catch (e) {
-                        last = e;
+                        continue;
                     }
-                }
-                if (round === 0 && waitMs > 0) {
-                    await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 6000)));
+                    if (res.status === 200) {
+                        this.saveData("_api_url", hosts[i]);
+                        try { this.settings.base_url = hosts[i].replace(/^https:\/\//, ""); } catch (_) {}
+                    }
+                    return res;
+                } catch (e) {
+                    last = e;
                 }
             }
             if (last && typeof last === "object" && "status" in last) return last;
@@ -1283,7 +1305,7 @@ function __sakiChapterJson(doc, html) {
         }
     }
         """.trimIndent()
-        return script.substring(0, start) + replacement + script.substring(end)
+        return script.substring(0, start) + replacement + script.substring(end + "\n    }".length)
     }
 
     private fun patchCopyMangaLoadEp(script: String): String {
@@ -1301,11 +1323,15 @@ function __sakiChapterJson(doc, html) {
             };
             pushHost(this.loadData("_api_url"));
             try { pushHost(this.apiUrl); } catch (_) {}
-            for (const h of ["api.copy202601.com", "api.copy2000.online", "api.2026copy.com", "api.mangacopy.com", "api.copy-manga.com"]) {
-                pushHost("https://" + h);
-            }
+            for (const h of [
+                "api.copy202601.com", "api.copy2000.online", "api.mangacopy.com",
+                "api.copy3000.com", "api.2026copy.com", "api.2025copy.com",
+                "api.copy-manga.com", "mapi.copy20.com", "mapi.copy2000.site",
+                "mapi.hotmangasd.com", "api.manga2025.com", "mapi.hotmangasf.com",
+                "mapi.hotmangasg.com", "mapi.elfgjfghkk.club", "mapi.fgjfghkk.club",
+                "mapi.fgjfghkkcenter.club"
+            ]) pushHost("https://" + h);
             let lastErr = null;
-            let waitMs = 0;
             for (let round = 0; round < 2; round++) {
                 for (let i = 0; i < hosts.length; i++) {
                     const host = hosts[i];
@@ -1320,12 +1346,6 @@ function __sakiChapterJson(doc, html) {
                             this.afterRequest();
                         }
                         if (res.status === 210) {
-                            let wait = 40000;
-                            try {
-                                const m = String(res.body || "").match(/(\d+)\s*seconds/);
-                                if (m) wait = Math.min(parseInt(m[1], 10) * 1000, 12000);
-                            } catch (_) {}
-                            waitMs = Math.max(waitMs, wait);
                             lastErr = "Invalid status code: 210";
                             continue;
                         }
@@ -1334,6 +1354,10 @@ function __sakiChapterJson(doc, html) {
                             continue;
                         }
                         const data = JSON.parse(res.body);
+                        if (data && data.code === 210) {
+                            lastErr = "Invalid status code: 210";
+                            continue;
+                        }
                         const chapter = data && data.results && data.results.chapter;
                         const contents = chapter && chapter.contents;
                         const orders = chapter && chapter.words;
@@ -1360,9 +1384,7 @@ function __sakiChapterJson(doc, html) {
                         lastErr = e;
                     }
                 }
-                if (round === 0 && waitMs > 0) {
-                    await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 8000)));
-                }
+                if (!lastErr) break;
             }
             throw lastErr || "章节中没找到图片";
         """
@@ -1882,8 +1904,9 @@ function __sakiChapterJson(doc, html) {
                         """
                         get apiUrl() {
                             const dynamic = this.loadData("_api_url");
-                            if (dynamic && dynamic.startsWith("http")) return dynamic;
-                            return "https://" + (this.loadSetting('base_url') || CopyManga.defaultApiUrl);
+                            if (dynamic && /^https?:\/\//.test(dynamic) && /copy|manga|hotmanga|fgjfghkk/i.test(dynamic)) return dynamic;
+                            const saved = this.loadSetting('base_url') || CopyManga.defaultApiUrl;
+                            return "https://" + (/copy|manga|hotmanga|fgjfghkk/i.test(saved) ? saved : CopyManga.defaultApiUrl);
                         }
                         """.trimIndent() +
                         patched.substring(apiClose + 1)
@@ -1917,7 +1940,8 @@ function __sakiChapterJson(doc, html) {
                                             const host = apiList && apiList[0] && apiList[0][0]
                                                 ? String(apiList[0][0]).replace(/^https?:\/\//, "").replace(/\/.*$/, "")
                                                 : "";
-                                            if (host) {
+                                            // network2 在反爬时会返回 t66y.com 等无关域名，绝不能写入 _api_url
+                                            if (host && /copy|manga|hotmanga|fgjfghkk|elfgjfghkk/i.test(host) && !/t66y/i.test(host)) {
                                                 this.saveData("_api_url", "https://" + host);
                                                 this.settings.base_url = host;
                                                 return;
@@ -1931,7 +1955,7 @@ function __sakiChapterJson(doc, html) {
                     }
                 }
             }
-            val withHostFallback = patchCopyMangaLoadEp(patchCopyMangaNetworkGet(patched))
+            val withHostFallback = patchCopyMangaLoadEp(patchCopyMangaNetworkGet(patchCopyMangaHeaders(patched)))
             if (key == "copy_manga_multi_accounts") preserveCopyMultiPagination(preserveCopyMultiDetailStatus(restrictCopyMultiPublicNegotiation(withHostFallback)))
             else ManagedCopyMangaSearchRows.patch(withHostFallback)
         }

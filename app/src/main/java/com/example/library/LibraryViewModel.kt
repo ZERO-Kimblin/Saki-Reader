@@ -826,8 +826,9 @@ class LibraryViewModel private constructor(
             _comicChaptersError.value = null
             _comicChaptersWebsiteAction.value = null
             try {
-                // 任何源都不允许无限挂起：超时统一快速失败，避免详情页一直转圈。
-                val result: SourceResult<List<ComicChapter>> = withTimeoutOrNull(15_000) { source.getChapters(book.id) }
+                // 任何源都不允许无限挂起；电子书源首次打开可能需要读取远端 EPUB 目录，给更宽裕的上限。
+                val timeoutMs = if (source.capabilities.supportEbook) 60_000L else 15_000L
+                val result: SourceResult<List<ComicChapter>> = withTimeoutOrNull(timeoutMs) { source.getChapters(book.id) }
                     ?: SourceResult.Error(SourceException.NetworkError(tr("连接超时，请稍后重试或更换书源")))
                 if (requestSeq != chaptersRequestSeq) return@launch
                 when (result) {

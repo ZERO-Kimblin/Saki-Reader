@@ -61,6 +61,17 @@ class Wenku8LibrarySource(
 
     private data class OnlineChapter(val id: String, val title: String, val href: String, val volume: String?, val order: Int)
     private data class OnlineEpub(val file: File, val modified: Long, val opfDir: String, val chapters: List<OnlineChapter>)
+    private interface EpubZip {
+        suspend fun has(name: String): Boolean
+        suspend fun readText(name: String): String
+    }
+    private inner class FileEpubZip(private val zip: ZipFile) : EpubZip {
+        override suspend fun has(name: String) = zip.getEntry(name) != null
+        override suspend fun readText(name: String): String {
+            val entry = zip.getEntry(name) ?: throw IOException("EPUB 缺少条目：$name")
+            return readZipText(zip, entry)
+        }
+    }
     private val epubDir = File(appContext.cacheDir, "wenku8-online")
     private val epubCache = LruCache<String, OnlineEpub>(4)
     private val epubLocks = HashMap<String, Mutex>()
@@ -250,15 +261,14 @@ class Wenku8LibrarySource(
         }
     }
 
-    private fun parseEpub(file: File, bookId: String): OnlineEpub = ZipFile(file).use { zip ->
-        val container = zip.getEntry("META-INF/container.xml")
-            ?: throw SourceException.ParseError("文库 EPUB 缺少 container.xml")
-        val containerDoc = Jsoup.parse(readZipText(zip, container), "", Parser.xmlParser())
+    private suspend fun parseEpubZip(zip: EpubZip, bookId: String): Triple<String, List<OnlineChapter>, Boolean> {
+        if (!zip.has("META-INF/container.xml")) throw SourceException.ParseError("文库 EPUB 缺少 container.xml")
+        val containerDoc = Jsoup.parse(zip.readText("META-INF/container.xml"), "", Parser.xmlParser())
         val opfPath = containerDoc.selectFirst("rootfile")?.attr("full-path")?.takeIf(String::isNotBlank)
             ?: throw SourceException.ParseError("文库 EPUB 缺少 OPF 路径")
-        val opfEntry = zip.getEntry(opfPath) ?: throw SourceException.ParseError("文库 EPUB 缺少 OPF 文件")
+        if (!zip.has(opfPath)) throw SourceException.ParseError("文库 EPUB 缺少 OPF 文件")
         val opfDir = opfPath.substringBeforeLast('/', "")
-        val opfDoc = Jsoup.parse(readZipText(zip, opfEntry), "", Parser.xmlParser())
+        val opfDoc = Jsoup.parse(zip.readText(opfPath), "", Parser.xmlParser())
         val manifest = HashMap<String, String>()
         opfDoc.select("manifest > item").forEach { item ->
             manifest[item.attr("id")] = item.attr("href")
@@ -268,26 +278,85 @@ class Wenku8LibrarySource(
         val navHref = opfDoc.selectFirst("manifest > item[properties~=(^| )nav( |$)]")?.attr("href")
             ?: opfDoc.selectFirst("manifest > item[media-type=application/x-dtbncx+xml]")?.attr("href")
         if (!navHref.isNullOrBlank()) {
-            val navEntry = zip.getEntry(normalizeEntry(opfDir, navHref))
-            if (navEntry != null) {
-                val navDoc = Jsoup.parse(readZipText(zip, navEntry), "", Parser.xmlParser())
-                if (navEntry.name.endsWith(".ncx", ignoreCase = true)) parseNcx(navDoc, opfDir, titles, volumes)
+            val navName = normalizeEntry(opfDir, navHref)
+            if (zip.has(navName)) {
+                val navDoc = Jsoup.parse(zip.readText(navName), "", Parser.xmlParser())
+                if (navName.endsWith(".ncx", ignoreCase = true)) parseNcx(navDoc, opfDir, titles, volumes)
                 else parseNav(navDoc, opfDir, titles)
             }
         }
         val chapters = ArrayList<OnlineChapter>()
+        var needsBodyFallback = false
         opfDoc.select("spine > itemref").forEach { ref ->
             val href = manifest[ref.attr("idref")] ?: return@forEach
             val entryName = normalizeEntry(opfDir, href)
-            if (zip.getEntry(entryName) == null) return@forEach
+            if (!zip.has(entryName)) return@forEach
             val title = titles[entryName]?.takeIf(String::isNotBlank)
-                ?: Jsoup.parse(readZipText(zip, zip.getEntry(entryName)), "", Parser.xmlParser())
+                ?: if (zip is RemoteZipReaderAdapter) {
+                    needsBodyFallback = true
+                    return@forEach
+                } else Jsoup.parse(zip.readText(entryName), "", Parser.xmlParser())
                     .selectFirst("title")?.text()?.trim()
                 ?: return@forEach
             chapters.add(OnlineChapter("$bookId/${chapters.size}", title, entryName, volumes[entryName], chapters.size))
         }
         if (chapters.isEmpty()) throw SourceException.ParseError("文库 EPUB 未解析出章节")
+        return Triple(opfDir, chapters, needsBodyFallback)
+    }
+
+    private suspend fun parseEpub(file: File, bookId: String): OnlineEpub = ZipFile(file).use { zip ->
+        val (opfDir, chapters, _) = parseEpubZip(FileEpubZip(zip), bookId)
         OnlineEpub(file, file.lastModified(), opfDir, chapters)
+    }
+
+    /** 通过 Range 读取远端 ZIP 目录与导航 XML，避免为列目录整本下载 EPUB。 */
+    private suspend fun remoteChapters(bookId: String): List<OnlineChapter> {
+        val cached = File(epubDir, "book-$bookId.epub")
+        if (cached.exists() && cached.length() > 1024 &&
+            System.currentTimeMillis() - cached.lastModified() in 0..(7 * 24 * 60 * 60 * 1000L)
+        ) {
+            return epubIndex(bookId).chapters
+        }
+        val downloadUrl = bookUrl(bookId).newBuilder().addPathSegment("download").build()
+        return withContext(Dispatchers.IO) {
+            val rangeFetch: suspend (String, Long, Long) -> Pair<String?, ByteArray> = { range, from, to ->
+                val request = Request.Builder().url(downloadUrl)
+                    .header("Referer", baseUrl.toString())
+                    .header("Range", "bytes=$range")
+                    .build()
+                http.newCall(request).executeCancellable().use { response ->
+                    if (response.code != 206 && response.code != 200) {
+                        throw SourceException.NetworkError("中文文库目录请求失败 HTTP ${response.code}")
+                    }
+                    if (response.code == 200 && from > 0) throw IOException("文库服务器不支持 Range 请求")
+                    val bytes = response.body?.bytes() ?: ByteArray(0)
+                    (response.header("Content-Range") to bytes)
+                }
+            }
+            val fetchRange: suspend (Long, Long) -> ByteArray = { from, to ->
+                rangeFetch("$from-$to", from, to).second
+            }
+            runCatching {
+                val (rangeHeader, tailBytes) = rangeFetch("-65536", -1, -1)
+                if (rangeHeader.isNullOrBlank()) throw IOException("文库服务器未返回 Content-Range")
+                val reader = RemoteZipReader.open(tailBytes, rangeHeader, fetchRange)
+                    ?: throw IOException("文库 EPUB 中央目录不可用")
+                val adapter = RemoteZipReaderAdapter(reader)
+                val (_, chapters, needsBodyFallback) = parseEpubZip(adapter, bookId)
+                if (needsBodyFallback) throw IOException("文库 EPUB 导航信息不完整")
+                chapters
+            }.getOrElse { epubIndex(bookId).chapters }
+        }
+    }
+
+    private inner class RemoteZipReaderAdapter(private val reader: RemoteZipReader) : EpubZip {
+        override suspend fun has(name: String): Boolean = reader.has(name)
+        override suspend fun readText(name: String): String {
+            val bytes = reader.readBytes(name)
+            val utf8 = String(bytes, Charsets.UTF_8)
+            return if ('\uFFFD' !in utf8) utf8
+            else try { String(bytes, Charset.forName("GB18030")) } catch (_: Exception) { utf8 }
+        }
     }
 
     private suspend fun epubIndex(bookId: String): OnlineEpub = withContext(Dispatchers.IO) {
@@ -367,7 +436,7 @@ class Wenku8LibrarySource(
     }
 
     override suspend fun getChapters(bookId: String) = result {
-        epubIndex(bookId).chapters.map { ComicChapter(it.id, it.title, it.volume, it.order.toFloat()) }
+        remoteChapters(bookId).map { ComicChapter(it.id, it.title, it.volume, it.order.toFloat()) }
     }
 
     override suspend fun getChapterImages(chapterId: String) = result { emptyList<String>() }

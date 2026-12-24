@@ -2,8 +2,11 @@ package com.example.cloudsync.api
 
 import com.example.cloudsync.data.CloudSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -116,9 +119,13 @@ class JmCloudApi(
         if (dataStr.isNotBlank()) {
             val decrypted = aesEcbDecrypt(dataStr, ts)
             if (!decrypted.isNullOrBlank()) {
-                runCatching { return JSONObject(decrypted) }
+                runCatching { return JSONObject(decrypted) }.getOrElse {
+                    throw CloudApiError.Parse("禁漫响应解析失败")
+                }
             }
-            runCatching { return JSONObject(dataStr) }
+            return runCatching { JSONObject(dataStr) }.getOrElse {
+                throw CloudApiError.Parse("禁漫响应解密失败")
+            }
         }
         return envelope
     }
@@ -129,33 +136,49 @@ class JmCloudApi(
         form: Map<String, String> = emptyMap(),
         params: Map<String, String> = emptyMap(),
     ): JSONObject = withContext(Dispatchers.IO) {
-        val ts = (System.currentTimeMillis() / 1000).toString()
-        val token = md5(ts + JM_VERSION)
-        val urlBuilder = okhttp3.HttpUrl.Builder()
-            .scheme("https")
-            .host(apiBase.removePrefix("https://").removePrefix("http://"))
-            .addPathSegments(path.trimStart('/'))
-        params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
-        val finalUrl = urlBuilder.build().toString()
-        val bodyBuilder = FormBody.Builder()
-        form.forEach { (k, v) -> bodyBuilder.add(k, v) }
+        val orderedBases = (listOf(apiBase) + API_BASES).distinct()
+        var lastError: Exception? = null
+        for (base in orderedBases) {
+            val ts = (System.currentTimeMillis() / 1000).toString()
+            val token = md5(ts + JM_VERSION)
+            val baseUrl = runCatching { base.toHttpUrl() }.getOrNull() ?: continue
+            val urlBuilder = baseUrl.newBuilder().addPathSegments(path.trimStart('/'))
+            params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
+            val finalUrl = urlBuilder.build().toString()
+            val bodyBuilder = FormBody.Builder()
+            form.forEach { (k, v) -> bodyBuilder.add(k, v) }
 
-        val builder = Request.Builder()
-            .url(finalUrl)
-            .header("token", token)
-            .header("tokenparam", "$ts,$JM_VERSION")
-            .header("user-agent", USER_AGENT)
-            .method(method, if (method == "GET") null else bodyBuilder.build())
-        if (!path.contains("/login") && jwtToken.isNotBlank()) {
-            builder.header("Authorization", "Bearer $jwtToken")
-        }
+            val builder = Request.Builder()
+                .url(finalUrl)
+                .header("token", token)
+                .header("tokenparam", "$ts,$JM_VERSION")
+                .header("user-agent", USER_AGENT)
+                .method(method, if (method == "GET") null else bodyBuilder.build())
+            if (!path.contains("/login") && jwtToken.isNotBlank()) {
+                builder.header("Authorization", "Bearer $jwtToken")
+            }
 
-        val response = client.newCall(builder.build()).execute()
-        val body = response.body?.string().orEmpty()
-        if (!response.isSuccessful) {
-            throw CloudApiError.Network("服务器响应异常 (${response.code})")
+            try {
+                val response = client.newCall(builder.build()).execute()
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    lastError = CloudApiError.Network("服务器响应异常 (${response.code})")
+                    continue
+                }
+                val parsed = parseResponse(body, ts)
+                apiBase = base
+                return@withContext parsed
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: CloudApiError.Unauthorized) {
+                throw e
+            } catch (e: CloudApiError) {
+                lastError = e
+            } catch (e: Exception) {
+                lastError = CloudApiError.Network(e.message ?: "网络请求失败", e)
+            }
         }
-        parseResponse(body, ts)
+        throw lastError ?: CloudApiError.Network("所有禁漫线路均不可用")
     }
 
     override suspend fun login(username: String, password: String): Result<LoginResult> = runCatching {
@@ -256,36 +279,41 @@ class JmCloudApi(
     override val supportsCloudFavorites: Boolean get() = true
 
     override suspend fun fetchRemoteFavorites(): Result<List<RemoteFavorite>> = runCatching {
-        val out = ArrayList<RemoteFavorite>()
-        // 先拉默认收藏夹（folder_id=""）；若整体失败直接把错误抛给 UI（不要静默吞掉变成“空收藏”）
-        var defaultItems: List<RemoteFavorite> = emptyList()
-        val firstPage = listFavorites("", 1).getOrThrow()
-        defaultItems += firstPage.items
-        if (firstPage.hasMore) {
+        coroutineScope {
+        suspend fun collectFolder(folderId: String, strictFirst: Boolean): List<RemoteFavorite> {
+            val first = listFavorites(folderId, 1).getOrThrow()
+            val collected = ArrayList<RemoteFavorite>(first.items)
+            if (!first.hasMore) return collected
+            // 并发分批拉取后续页，避免 500+ 收藏串行请求几十秒才显示
             var page = 2
             while (page <= 50) {
-                val result = listFavorites("", page).getOrThrow()
-                if (result.items.isEmpty()) break
-                defaultItems += result.items
-                if (!result.hasMore) break
-                page++
+                val end = minOf(page + 3, 50)
+                val pages = (page..end).map { p -> async(Dispatchers.IO) { runCatching { listFavorites(folderId, p) } } }
+                var stop = false
+                for (deferred in pages) {
+                    val r = deferred.await().getOrNull()?.getOrNull() ?: break
+                    if (r.items.isEmpty()) { stop = true; break }
+                    collected += r.items
+                    if (!r.hasMore) { stop = true; break }
+                }
+                if (stop) break
+                page = end + 1
             }
+            return collected
         }
-        out += defaultItems
-        // 再拉自定义收藏夹（失败不致命，保持默认夹结果）
+        val out = ArrayList<RemoteFavorite>()
+        // 默认收藏夹（folder_id=""）必须成功；失败直接抛给 UI，不静默变成“空收藏”
+        out += collectFolder("", strictFirst = true)
+        // 自定义收藏夹失败不致命，保持默认夹结果
         val folders = runCatching { listFolders().getOrNull() }.getOrNull().orEmpty()
-        for (folder in folders) {
-            if (folder.id.isBlank()) continue
-            var page = 1
-            while (page <= 50) {
-                val result = runCatching { listFavorites(folder.id, page) }.getOrNull()?.getOrNull() ?: break
-                if (result.items.isEmpty()) break
-                out += result.items
-                if (!result.hasMore) break
-                page++
-            }
+            .filter { it.id.isNotBlank() }
+        if (folders.isNotEmpty()) {
+            val extra = folders.map { folder -> async(Dispatchers.IO) { runCatching { collectFolder(folder.id, strictFirst = false) }.getOrDefault(emptyList()) } }
+                .flatMap { it.await() }
+            out += extra
         }
         out.distinctBy { it.comicId }
+        }
     }
 
     override suspend fun moveFavorite(comicId: String, folderId: String): Result<Unit> = runCatching {

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -37,29 +38,41 @@ class CopyCloudApi(
 
     companion object {
         private const val DEFAULT_API_BASE = "https://api.mangacopy.com/api/v3"
+        /** 与 Breeze-plugin-copyComic 的 API_DOMAIN_BASE_MAP 对齐。 */
         private val API_BASES = listOf(
             "https://api.mangacopy.com/api/v3",
             "https://api.copy2000.online/api/v3",
+            "https://api.copy3000.com/api/v3",
             "https://api.copy202601.com/api/v3",
             "https://api.2026copy.com/api/v3",
+            "https://api.2025copy.com/api/v3",
             "https://api.copy-manga.com/api/v3",
             "https://mapi.copy20.com/api/v3",
             "https://mapi.copy2000.site/api/v3",
+            "https://mapi.hotmangasd.com/api/v3",
+            "https://api.manga2025.com/api/v3",
+            "https://mapi.hotmangasf.com/api/v3",
+            "https://mapi.hotmangasg.com/api/v3",
+            "https://mapi.elfgjfghkk.club/api/v3",
+            "https://mapi.fgjfghkk.club/api/v3",
+            "https://mapi.fgjfghkkcenter.club/api/v3",
         )
         private const val SALT = "1729"
         const val DEFAULT_FOLDER_ID = "__default__"
         const val DEFAULT_FOLDER_NAME = "默认收藏"
 
+        /** Breeze 反盗版绕过头：不带 x-auth-signature / umstring，避免 210 拦截。 */
         private val WEB_HEADERS = mapOf(
-            "user-agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+            "Accept" to "application/json",
+            "Accept-Language" to "en-US,en;q=0.9,zh-TW;q=0.8,zh;q=0.7",
+            "version" to "2025.05.09",
+            "Origin" to "https://2025copy.com",
+            "region" to "0",
+            "webp" to "0",
             "platform" to "1",
-            "referer" to "https://www.copymanga.com/",
+            "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.5735.196 Mobile Safari/537.36 iDOKit/1.0.0 RSSX/1.0.0",
         )
-        private val APP_HEADERS = mapOf(
-            "user-agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
-            "platform" to "1",
-            "source" to "copy",
-        )
+        private val APP_HEADERS = WEB_HEADERS
 
         private fun defaultClient(): OkHttpClient = com.example.source.network.GlobalNetworkPolicy
             .apply(OkHttpClient.Builder())
@@ -88,11 +101,10 @@ class CopyCloudApi(
     ): JSONObject = withContext(Dispatchers.IO) {
         val orderedBases = (listOf(apiBase) + API_BASES).distinct()
         var lastError: Exception? = null
+        var antiPiracyHits = 0
         for (base in orderedBases) {
-            val urlBuilder = okhttp3.HttpUrl.Builder()
-                .scheme("https")
-                .host(base.removePrefix("https://").removePrefix("http://"))
-                .addPathSegments(path.trimStart('/'))
+            val baseUrl = runCatching { base.toHttpUrl() }.getOrNull() ?: continue
+            val urlBuilder = baseUrl.newBuilder().addPathSegments(path.trimStart('/'))
             params.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
             val url = urlBuilder.build().toString()
 
@@ -109,19 +121,27 @@ class CopyCloudApi(
             try {
                 val response = client.newCall(builder.build()).execute()
                 val body = response.body?.string().orEmpty()
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val code = json?.optInt("code", 0) ?: 0
+                val msg = json?.optString("message", "").orEmpty()
+                if (response.code == 210 || code == 210) {
+                    // 210 在拷贝漫画既可能是反盗版签名拦截，也可能是普通业务错误（如「該賬戶不存在」）。
+                    // 只有命中反盗版/强制升级文案才换线路；真实业务错误要原样回显给用户。
+                    val antiPiracy = msg.contains("破解") || msg.contains("正版") ||
+                        msg.contains("官網") || msg.contains("官网") ||
+                        msg.contains("download", ignoreCase = true) ||
+                        msg.contains("更新最新", ignoreCase = true) ||
+                        msg.contains("升級", ignoreCase = true) || msg.contains("升级", ignoreCase = true)
+                    if (!antiPiracy) throw CloudApiError.Business(msg.ifBlank { "请求失败 (code=210)" }, 210)
+                    lastError = CloudApiError.Business(msg, 210)
+                    if (++antiPiracyHits >= 5) break
+                    continue
+                }
                 if (!response.isSuccessful) {
                     lastError = CloudApiError.Network("服务器响应异常 (${response.code})")
                     continue
                 }
-                val json = runCatching { JSONObject(body) }
-                    .getOrElse { throw CloudApiError.Parse("响应解析失败") }
-                val code = json.optInt("code", 0)
-                val msg = json.optString("message", "")
-                if (code == 210) {
-                    // 单线路限流：立即换线路重试，不阻塞等待
-                    lastError = CloudApiError.Business(msg.ifBlank { "请求过于频繁 (code=210)" }, 210)
-                    continue
-                }
+                if (json == null) throw CloudApiError.Parse("响应解析失败")
                 if (code != 200) {
                     if (code == 401 || msg.contains("登录", ignoreCase = true) || msg.contains("token", ignoreCase = true)) {
                         throw CloudApiError.Unauthorized("登录已失效，请重新登录")
@@ -133,6 +153,8 @@ class CopyCloudApi(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CloudApiError.Unauthorized) {
+                throw e
+            } catch (e: CloudApiError.Business) {
                 throw e
             } catch (e: CloudApiError.Parse) {
                 lastError = e
